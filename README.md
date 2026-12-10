@@ -1,2 +1,2 @@
 # Sistema-Agendamento
-Sistema desenvolvido para melhorar o servido de agendamento de CNI e TITULO DE ELEITOR
+Sistema desenvolvido para melhorar o servido de agendamento de CIN e TITULO DE ELEITOR
