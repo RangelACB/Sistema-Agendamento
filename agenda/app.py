@@ -1,0 +1,660 @@
+from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify
+import psycopg2
+from datetime import datetime, date
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+import io
+from textwrap import wrap
+
+
+
+app = Flask(__name__)
+
+app.secret_key = 'chave_secreta_segura'  # necessária para usar sessão
+
+#Função de conexão com banco
+def conectar_postgres():
+    return psycopg2.connect(
+        host="localhost",
+        database="agenda",
+        user="postgres",
+        password="2312"
+    )
+
+# Função para registrar as ações de cada usuário
+def registrar_auditoria(usuario, tabela, acao, registro_id):
+    try:
+        conn = conectar_postgres()
+        cursor = conn.cursor()
+        sql = """
+            INSERT INTO auditoria (usuario, tabela, acao, registro_id)
+            VALUES (%s, %s, %s, %s)
+        """
+        cursor.execute(sql, (usuario, tabela, acao, registro_id))
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"⚠️ Erro ao registrar auditoria: {e}")
+
+
+# LOGIN E AUTENTICAÇÃO
+@app.route('/', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        usuario = request.form['usuario']
+        senha = request.form['senha']
+
+
+        conn = conectar_postgres()
+        cur = conn.cursor()
+
+        # Compara usuário e senha (criptografada ou texto)
+        query = """
+            SELECT * FROM usuarios
+            WHERE usuario = %s AND senha = crypt(%s, senha);
+        """
+        cur.execute(query, (usuario, senha))
+        user = cur.fetchone()
+
+        cur.close() 
+        conn.close()      
+
+        if user:
+            session['usuario'] = usuario
+            return redirect(url_for('index'))
+        else:
+            return render_template('login.html', mensagem7=f'Usuário ou senha incorretos')
+
+    return render_template('login.html')
+
+
+@app.route('/logout')
+def logout():
+    session.pop('usuario', None)
+    return redirect(url_for('login'))
+
+# -----------------------------
+# PÁGINA PRINCIPAL (só se logado)
+# -----------------------------
+@app.route('/index')
+def index():
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+    return render_template('index.html', usuario=session['usuario'])
+
+
+
+#validar cpf
+def validar_cpf(cpf: str) -> bool:
+    cpf = ''.join(filter(str.isdigit, cpf))  # remove pontos e traço
+    if len(cpf) != 11:
+        return False
+    if cpf == cpf[0] * 11:  # rejeita CPFs com todos dígitos iguais
+        return False
+
+    # cálculo do primeiro dígito verificador
+    soma = sum(int(cpf[i]) * (10 - i) for i in range(9))
+    digito1 = (soma * 10 % 11) % 10
+    if digito1 != int(cpf[9]):
+        return False
+
+    # cálculo do segundo dígito verificador
+    soma = sum(int(cpf[i]) * (11 - i) for i in range(10))
+    digito2 = (soma * 10 % 11) % 10
+    if digito2 != int(cpf[10]):
+        return False
+
+    return True
+
+@app.route('/formulario')
+def formulario():
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    return render_template('formulario.html', usuario=session['usuario'])  
+
+@app.route('/enviar', methods=['POST']) 
+def receber_dados():
+    documento = request.form['documento']
+    nome = request.form['nome']
+    cpf = request.form['cpf']
+    numero = request.form['numero']
+    dataagendamento = request.form['dataagendamento']
+    localidade = request.form['localidade']
+
+    # valida CPF
+    if len(cpf) > 14:
+        return render_template('formulario.html', mensagem10="❌ Tamanho de CPF inválido!")
+
+    if not validar_cpf(cpf):
+        return render_template('formulario.html', mensagem3="❌ CPF inválido!")
+
+    try:
+        dataagendamento = datetime.strptime(dataagendamento, '%Y-%m-%d').date()
+    except ValueError:
+        return "Data inválida.", 400
+   
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    if documento == 'cni':
+        tabela = 'cni'
+    elif documento == 'te':
+        tabela = 'te'
+    else:
+        cursor.close()
+        conn.close()
+        return "Inválido"
+
+    # 🔢 Limite de 10 agendamentos por data
+    cursor.execute(f"""
+        SELECT COUNT(*) 
+        FROM {tabela} 
+        WHERE dataagendamento = %s
+    """, (dataagendamento,))
+    total = cursor.fetchone()[0]
+
+    if total >= 2:
+        cursor.close()
+        conn.close()
+        return render_template('formulario.html', mensagem11="⛔ Essa data já atingiu o limite de agendamentos.")
+
+    # 🔍 Verifica se CPF já existe
+    cursor.execute(f"SELECT cpf FROM {tabela} WHERE cpf = %s", (cpf,))
+    cpf_existente = cursor.fetchone()
+
+    if cpf_existente:
+        cursor.close()
+        conn.close()
+        return render_template(
+            'formulario.html',
+            mensagem4=f"⚠️ CPF já cadastrado em {tabela.upper()}"
+        )
+
+    # ✅ Se passou em tudo, insere
+    sql = f"""
+    INSERT INTO {tabela} (documento, nome, cpf, numero, dataagendamento, localidade) 
+    VALUES (%s, %s, %s, %s, %s, %s)
+    """
+    cursor.execute(sql, (documento, nome, cpf, numero, dataagendamento, localidade))
+    conn.commit()
+
+    cursor.execute(f"SELECT MAX(id) FROM {tabela}")
+    registro_id = cursor.fetchone()[0]
+
+    registrar_auditoria(session['usuario'], tabela, 'inseriu', registro_id)
+
+    cursor.close()
+    conn.close()
+
+    return render_template('formulario.html', mensagem="Agendamento realizado com sucesso! ✅")
+
+
+
+@app.route('/consultar', methods=['GET', 'POST'])
+def consultar_dados():
+    mensagem5 = request.args.get("mensagem5")
+    mensagem6 = request.args.get("mensagem6")
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    registros = []
+
+    # Recuperar filtros anteriores da sessão
+    tabela = session.get('tabela')
+    data_filtro = session.get('data_filtro')
+    nome_filtro = session.get('nome_filtro')
+
+    # Se o usuário enviar novo formulário, atualiza os filtros
+    if request.method == 'POST':
+        tabela = request.form.get('tabela')
+        data_filtro = request.form.get('dataagendamento')
+        nome_filtro = request.form.get('nome')
+
+        # Salvar filtros na sessão
+        session['tabela'] = tabela
+        session['data_filtro'] = data_filtro
+        session['nome_filtro'] = nome_filtro
+
+    # Só executa a consulta se uma tabela foi escolhida
+    if tabela:
+        conn = conectar_postgres()
+        cursor = conn.cursor()
+
+        if data_filtro:
+            cursor.execute(f"""
+                SELECT id, documento, nome, numero, dataagendamento, cpf,localidade 
+                FROM {tabela}
+                WHERE dataagendamento = %s
+                ORDER BY id ASC
+            """, (data_filtro,))
+        elif nome_filtro:
+            cursor.execute(f"""
+                SELECT id, documento, nome, numero, dataagendamento, cpf,localidade 
+                FROM {tabela}
+                WHERE nome ILIKE %s
+                ORDER BY id ASC
+            """, (f"%{nome_filtro}%",))
+        else:
+            cursor.execute(f"""
+                SELECT id, documento, nome, numero, dataagendamento, cpf,localidade
+                FROM {tabela}
+                ORDER BY id ASC
+            """)
+
+        registros = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        # Formatar data para dd/mm/aaaa
+        registros_formatados = []
+        for r in registros:
+            id, documento, nome, numero, dataagendamento, cpf ,localidade= r
+            if isinstance(dataagendamento, (date, datetime)):
+                data_fmt = dataagendamento.strftime('%d/%m/%Y')
+            else:
+                data_fmt = dataagendamento
+            registros_formatados.append((id, documento, nome, numero, data_fmt, cpf,localidade))
+
+        registros = registros_formatados
+        mensagem5 = request.args.get("mensagem5")
+        mensagem6 = request.args.get("mensagem6")
+
+    return render_template(
+        'consultar.html', 
+        usuario=session['usuario'],
+        registros=registros,
+        tabela=tabela,
+        data_filtro=data_filtro,
+        nome_filtro=nome_filtro,
+        mensagem5=mensagem5,
+        mensagem6=mensagem6
+    )
+@app.route('/gerar_pdf', methods=['POST'])
+def gerar_pdf():
+    tabela = request.form.get('tabela')
+    data_filtro = request.form.get('dataagendamento')
+
+    if not tabela:
+        return "Erro: tabela não informada!", 400
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    # Consulta os registros
+    if data_filtro:
+        cursor.execute(f"""
+            SELECT documento, nome, numero, dataagendamento, localidade
+            FROM {tabela}
+            WHERE dataagendamento = %s
+            ORDER BY localidade, nome ASC
+        """, (data_filtro,))
+    else:
+        cursor.execute(f"""
+            SELECT documento, nome, numero, dataagendamento, localidade
+            FROM {tabela}
+            ORDER BY localidade, nome ASC
+        """)
+
+    registros = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    # Agrupa por localidade
+    grupos = {"INTERIOR": [], "SEDE": [], "OUTRO MUNICÍPIO": []}
+    for r in registros:
+        documento, nome, numero, dataagendamento, localidade = r
+        localidade = str(localidade).upper() if localidade else "OUTRO MUNICÍPIO"
+        if "INTERIOR" in localidade:
+            grupos["INTERIOR"].append(r)
+        elif "SEDE" in localidade:
+            grupos["SEDE"].append(r)
+        else:
+            grupos["OUTRO MUNICÍPIO"].append(r)
+
+    # Cria PDF em memória
+    buffer = io.BytesIO()
+    p = canvas.Canvas(buffer, pagesize=A4)
+
+    # Margens menores
+    margem_esquerda = 30
+    margem_direita = 540
+    y = 810
+
+    # Cabeçalho principal
+    p.setFont("Helvetica-Bold", 14)
+    p.drawCentredString(300, y, "Relatório de Agendamentos")
+
+    y -= 18
+    p.setFont("Helvetica", 8)
+    p.drawString(margem_esquerda, y, f"Tabela: {tabela.upper()}")
+
+    if data_filtro:
+        try:
+            # Se vier como string no formato padrão do HTML (aaaa-mm-dd)
+            data_formatada = datetime.strptime(str(data_filtro), '%Y-%m-%d').strftime('%d/%m/%Y')
+        except ValueError:
+            # Caso já venha formatada ou em outro tipo
+            data_formatada = str(data_filtro)
+    
+        p.drawString(230, y, f"Data: {data_formatada}")
+
+
+
+    y -= 15
+
+    # Gera cada grupo
+    for nome_local, registros_local in grupos.items():
+        if not registros_local:
+            continue
+
+        p.setFont("Helvetica-Bold", 9)
+        p.drawString(margem_esquerda, y, f"Localidade: {nome_local} ({len(registros_local)} registros)")
+        y -= 12
+
+        # Cabeçalho da tabela
+        p.setFont("Helvetica-Bold", 8)
+        p.drawString(margem_esquerda, y, "Nº")
+        p.drawString(margem_esquerda + 25, y, "Documento")
+        p.drawString(margem_esquerda + 90, y, "Nome")
+        p.drawString(margem_esquerda + 280, y, "Número")
+        p.drawString(margem_esquerda + 360, y, "Data")
+        p.line(margem_esquerda - 5, y - 2, margem_direita, y - 2)
+        y -= 12
+
+        # Linhas dos dados
+        p.setFont("Helvetica", 8)
+        for cont, (documento, nome, numero, dataagendamento, localidade) in enumerate(registros_local, 1):
+            if isinstance(dataagendamento, (date, datetime)):
+                data_fmt = dataagendamento.strftime('%d/%m/%Y')
+            else:
+                data_fmt = str(dataagendamento)
+
+            nome = str(nome).upper()
+            documento = str(documento).upper()
+            linhas_nome = wrap(nome, 35)
+
+            # Primeira linha
+            p.drawString(margem_esquerda, y, str(cont))
+            p.drawString(margem_esquerda + 25, y, documento)
+            p.drawString(margem_esquerda + 90, y, linhas_nome[0])
+            p.drawString(margem_esquerda + 280, y, str(numero))
+            p.drawString(margem_esquerda + 360, y, data_fmt)
+
+            # Linhas verticais (divisões)
+            p.line(margem_esquerda + 20, y + 8, margem_esquerda + 20, y - 6)
+            p.line(margem_esquerda + 85, y + 8, margem_esquerda + 85, y - 6)
+            p.line(margem_esquerda + 270, y + 8, margem_esquerda + 270, y - 6)
+            p.line(margem_esquerda + 350, y + 8, margem_esquerda + 350, y - 6)
+            p.line(margem_direita, y + 8, margem_direita, y - 6)
+
+            # Nome longo (múltiplas linhas)
+            for extra in linhas_nome[1:]:
+                y -= 10
+                p.drawString(margem_esquerda + 90, y, extra)
+
+            # Linha horizontal inferior
+            y -= 14
+            p.line(margem_esquerda - 5, y + 10, margem_direita, y + 10)
+
+            # Quebra de página
+            if y < 60:
+                p.showPage()
+                p.setFont("Helvetica", 8)
+                y = 780
+
+        y -= 20  # espaço entre grupos
+
+    p.showPage()
+    p.save()
+    buffer.seek(0)
+
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name=f"relatorio_{tabela}.pdf",
+        mimetype='application/pdf'
+    )
+
+
+
+@app.route('/excluir/<tabela>/<int:id>', methods=['POST'])
+def excluir(tabela, id):
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    if tabela not in ['cni', 'te']:
+        return "Tabela inválida.", 400
+
+    try:
+        conn = conectar_postgres()
+        cursor = conn.cursor()
+        query = f"DELETE FROM {tabela} WHERE id = %s"
+        cursor.execute(query, (id,))
+        conn.commit()
+
+         #AUDITORIA DA EXCLUSÃO
+        usuario = session['usuario']
+        registrar_auditoria(usuario, tabela, 'excluiu', id)
+
+        cursor.close()
+        conn.close()
+
+        # 🔹 Marca que deve retornar com a última consulta
+        session['retornar_consulta'] = True
+
+        return redirect(url_for('consultar_dados', mensagem6=f"Agendamento excluido com Sucesso!✅"))
+
+    except Exception as e:
+        return f"Erro ao excluir: {e}"
+
+
+
+# 1️⃣ — Abre o formulário de edição
+@app.route('/editar/<tabela>/<int:id>')
+def editar(tabela, id):
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute(f"""
+        SELECT id, nome, numero, dataagendamento
+         FROM {tabela} WHERE id = %s
+         """, (id,))
+    registro = cursor.fetchone()
+    conn.close()
+    return render_template('atualizar.html', registro=registro, tabela=tabela, usuario=session['usuario'])
+
+
+
+@app.route('/atualizar', methods=['POST'])
+def atualizar():
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    id = request.form['id']
+    tabela = request.form['tabela']
+    nome = request.form['nome']
+    numero = request.form['numero']
+    data_str = request.form['dataagendamento']
+
+    try:
+        dataagendamento = datetime.strptime(data_str, '%Y-%m-%d').date()
+    except ValueError:
+        return "Data inválida. Use o formato corretamente.", 400
+
+    # Conexão com o banco
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    # 🔢 Verifica limite de 10 agendamentos para a nova data
+    # Ignorando o próprio registro
+    cursor.execute(f"""
+        SELECT COUNT(*)
+        FROM {tabela}
+        WHERE dataagendamento = %s
+        AND id != %s
+    """, (dataagendamento, id))
+
+    total = cursor.fetchone()[0]
+
+    if total >= 10:
+        cursor.close()
+        conn.close()
+        return render_template(
+            'atualizar.html',
+            mensagem="⛔ Essa data já atingiu o limite de agendamentos. Escolha outra.",
+            registro=(id, nome, numero, dataagendamento),
+            tabela=tabela,
+            usuario=session['usuario']
+        )
+
+    # ✅ Se ainda houver vaga na data, atualiza normalmente
+    cursor.execute(f"""
+        UPDATE {tabela}
+        SET nome = %s, numero = %s, dataagendamento = %s
+        WHERE id = %s
+    """, (nome, numero, dataagendamento, id))
+
+    conn.commit()
+
+    registrar_auditoria(session['usuario'], tabela, 'atualizou', id)
+
+    # 🔹 Marca que deve retornar com a última consulta
+    session['retornar_consulta'] = True
+
+    cursor.close()
+    conn.close()
+
+    return redirect(
+        url_for(
+            'consultar_dados',
+            usuario=session['usuario'],
+            mensagem5=f"{nome} atualizado com sucesso!✅"
+        )
+    )
+
+
+
+@app.route('/auditoria', methods=['GET'])
+def auditoria():
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    acao = request.args.get('acao')
+    tabela = request.args.get('tabela')
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    sql = """
+        SELECT 
+            a.usuario,
+            a.tabela,
+            a.acao,
+            a.registro_id,
+            COALESCE(te.nome, cni.nome) AS nome_pessoa,
+            a.data_hora
+        FROM auditoria a
+        LEFT JOIN te  ON (LOWER(a.tabela) = 'te'  AND te.id  = a.registro_id)
+        LEFT JOIN cni ON (LOWER(a.tabela) = 'cni' AND cni.id = a.registro_id)
+        WHERE 1=1
+    """
+    params = []
+
+    if acao:
+        sql += " AND a.acao = %s"
+        params.append(acao)
+    if tabela:
+        sql += " AND LOWER(a.tabela) = LOWER(%s)"
+        params.append(tabela)
+
+    sql += " ORDER BY a.data_hora DESC"
+
+    cursor.execute(sql, tuple(params))
+    registros = cursor.fetchall()
+
+    cursor.close()
+    conn.close()
+
+    return render_template('auditoria.html',
+                           registros=registros,
+                           acao=acao,
+                           tabela=tabela,
+                           usuario=session['usuario'])
+
+@app.route('/sobre', methods=['GET'])
+def sobre():
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    return render_template('sobre.html', usuario=session['usuario'])
+
+
+@app.route('/novo_user', methods=['GET', 'POST'])
+def novo():
+    if 'usuario' not in session:
+        return redirect(url_for('login'))
+
+    elif request.method == 'POST':
+        nome = request.form.get('nome')
+        usuario = request.form.get('user')
+        senha = request.form.get('senha')
+
+        conn = conectar_postgres()
+        cursor = conn.cursor()
+
+        sql = """
+        INSERT INTO usuarios (nome, usuario, senha) 
+        VALUES (%s, %s, crypt(%s, gen_salt('bf')))
+        """
+        cursor.execute(sql, (nome, usuario, senha))
+        conn.commit()
+        cursor.close()
+        conn.close()
+
+    return render_template('novo_user.html', usuario=session['usuario'], mensagem8='Usuário cadastrado com sucesso')
+
+@app.route('/datas_disponiveis')
+def datas_disponiveis():
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT DATE(dataagendamento) as dia, COUNT(*) as total
+        FROM (
+            SELECT dataagendamento FROM cni
+            UNION ALL
+            SELECT dataagendamento FROM te
+        ) AS todas
+        GROUP BY DATE(dataagendamento)
+    """)
+
+    dados = cursor.fetchall()
+    conn.close()
+
+    LIMITE = 20  # 10 CNI + 10 TE
+    eventos = []
+
+    for dia, total in dados:
+        if total < LIMITE:
+            eventos.append({
+                "start": dia.strftime("%Y-%m-%d"),
+                "display": "background",
+                "backgroundColor": "#2ecc71",
+                "classNames": ["disponivel"]
+            })
+        else:
+            eventos.append({
+                "start": dia.strftime("%Y-%m-%d"),
+                "display": "background",
+                "backgroundColor": "#e74c3c",
+                "classNames": ["indisponivel"]
+            })
+
+    return jsonify(eventos)
+
+if __name__ == '__main__':
+    app.run(host='localhost', port=5000, debug=True)
+
+
+

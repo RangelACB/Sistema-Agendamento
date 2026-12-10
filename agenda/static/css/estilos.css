@@ -1,0 +1,334 @@
+/*SISTEMA INTEIRO*/
+
+body{
+    font-family: Inter, sans-serif;
+    background: linear-gradient(to right, #ffffff);
+    background-color: red;
+
+}
+/*LOGO DE TODAS AS PAGINAS DO TAMPLETS*/ 
+div.bb{
+    display: flex;
+    
+}
+
+.logo {
+    width: 10em;  
+    top: 0.5em;            
+    left: 0.5em;
+}
+
+
+
+.direita-todos{
+   position: absolute;
+    right: 0;
+    padding: 0.7em 0.5em 0.5em 0.5em;
+    color: white;
+    margin-left: 1.50em;
+    margin-top: 0em;
+    font-size: 1.05em;
+    font-weight: bold;
+    
+}
+
+.direita-todos button{
+    color: width;
+    border: nome;
+    border-radius: 5px;
+    padding: 8px 15px;
+    font-weight: bold;
+    cursor: pointer;
+
+}
+
+.direita-todos button:hover {
+    background-color: #ff8400;
+}
+
+.info_user_todos{
+    color: #e9b03d;
+    border: nome;
+    font-weight: bold;
+    top: 4em;
+    right: 3em;
+    gap: 8px;
+    z-index: 1000;
+    margin-right: 2em;
+}
+
+/*INFORMAÇÃO DO USUÁRIO*/
+
+
+
+
+
+/*IMAGEM DE MORPARÁ NA TELA PRINCIPAL*/
+
+img.logo-index {
+  position: fixed; 
+  width: 100vw;
+  height: 100vh;     
+  top: 15em;
+  transform: translateX(0%);
+    height: auto; 
+  display: block;
+  margin: 0 auto; 
+ 
+}
+/*TODOS OS BOTÕES DO SISTEMA*/
+
+button{
+    margin-top: 5px;
+    background-color: #e9b03d;
+    color: #fff;
+    padding: 10px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+button:hover {
+    background-color: #ff8400;
+}
+
+/*TITULOS DO SISTEMA*/
+
+h1{
+    background: #e9b03d;
+    border-radius: 0.5em;
+    color: #fff;
+    text-align: center;
+}
+
+/*SUBTITULOS
+
+/*PAGINA DE LOGIN*/
+
+div.login-container{
+    background: #fff;
+    margin: 1em 28em;
+    width: 25%;
+    text-align: center;
+    border-radius: 1em;
+    border:2px solid #e9b03d ;
+    padding: 3em;}
+
+div.msglogin{
+    font-size: 1.15em;
+    color: red;}
+
+input.inplogin{
+    border-radius: 1em;
+    font-size: 1.25em;
+    margin: 1em;
+    text-align: center;}
+
+.principal{
+    display: flex;
+    background-color: #e9b03d;
+    border-radius: 1em;
+    padding: 0,5em;
+
+}
+.info_user{
+    position: absolute;
+    right: 0;
+    background-color: #e9b03d;
+    border-radius: 1em;
+    padding: 0.7em 0.5em 0.5em 0.5em;
+    color: white;
+    margin-left: 1.50em;
+    margin-top: 0em;
+    font-size: 1.05em;
+    font-weight: bold;
+}
+
+
+.principal button{
+margin-left: 1.50em;
+margin-top: 0em;
+font-size: 1.05em;
+font-weight: bold;
+}
+
+.direita-adm {
+    text-align: right;
+}
+
+.direita-user {
+    margin-left: 44em;
+}
+
+
+
+
+
+/* Container principal dividido em duas colunas */
+.container {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    width: 70%;
+    margin: 2em auto;
+    border: 2px solid #e9b03d;
+    border-radius: 12px;
+    padding: 20px;
+    background-color: #fff;
+}
+
+/* Cada coluna */
+.coluna {
+    flex: 1;
+    margin: 10px;
+}
+
+/* Formulário à esquerda */
+
+input#nome {
+  width: 28em;
+  text-align: left;}
+
+label {
+    margin-top: 10ox;
+    font-weight: bold;
+}
+
+input {
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    margin-top: 0px;
+    font-size: 0.8em;
+}
+select {
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    margin-top: 0px;
+    font-size: 0.8em;
+}
+
+/* Coluna da imagem */
+.imagem {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.imagem img {
+    max-width: 100%;
+    max-height: 300px;
+    border-radius: 10px;
+    border: 1px solid #ccc;
+    object-fit: contain;
+    margin-top: 5em;
+}
+
+.container-consulta{
+    align-items: flex-start;
+    width: 70%;
+    margin: 40px auto;
+    border: 2px solid #e9b03d;
+    border-radius: 12px;
+    padding: 1em;
+    background-color: #fff;
+
+}
+
+.container-novo_user{
+    align-items: flex-start;
+    width: 40%;
+    margin: 40px auto;
+    border: 2px solid #e9b03d;
+    border-radius: 12px;
+    padding: 1em;
+    background-color: #fff;
+
+}
+
+.registros{
+    width: 90%;
+    border: 2px solid #e9b03d;
+    border-radius: 12px;
+    background-color: #fff;
+    margin: 40px auto;
+   padding: 1em;
+}
+
+table {
+  border-collapse: collapse; /* une as bordas */
+  width: 100%; /* opcional: largura da tabela */
+  font-family: Arial, sans-serif; /* fonte */
+  text-align:center;
+  padding: 1em;
+  margin-top: 1em;
+
+}
+
+th, td {
+  border: 2px solid #e9b03d; /* borda preta */
+}
+
+th {
+    background-color: #e9b03d; /* cor do cabeçalho */
+    color: #fff; /* texto branco */
+    text-align: center;
+    font-size: 1.05em;}
+
+p{
+    text-align: justify, left;
+    margin: 2em;}
+
+
+/*sobre*/
+.sobre-sistema {
+    max-width: 900px;
+    margin: 40px auto;
+    padding: 30px;
+    background-color: #f9fbff;
+    border: 1px solid #d1e3ff;
+    border-radius: 12px;
+    box-shadow: 0 0 10px rgba(0, 50, 150, 0.1);
+    font-family: "Segoe UI", Arial, sans-serif;
+    line-height: 1.7;
+    color: black;
+}
+
+.sobre-sistema h3 {
+    color: #e9b03d;
+    border-left: 5px solid #3a7bd5;
+    padding-left: 10px;
+    margin-top: 25px;
+    font-size: 20px;
+    text-transform: uppercase;
+}
+
+.sobre-sistema p {
+    margin-bottom: 12px;
+    text-align: justify;
+}
+
+.sobre-sistema strong {
+    color: #003366;
+}
+
+.sobre-sistema br {
+    line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+    .sobre-sistema {
+        padding: 20px;
+        font-size: 15px;
+    }
+
+    .sobre-sistema h3 {
+        font-size: 18px;
+    }
+
+
+.relatorio{
+    text-align: right;
+    margin: 0em 0.5em;
+}

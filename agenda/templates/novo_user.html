@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../static/css/estilos.css">
+    <title>Novo Usuário</title>
+</head>
+<body>
+    <div class="bb">
+    <a href="{{ url_for('index') }}">
+    <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
+
+    <div class="direita-todos">
+    <span class="info_user_todos"> USUÁRIO: {% print (usuario | upper)%}</span>
+    <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
+    <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
+    </div>
+
+    </div>
+
+
+			<div class="container-novo_user">
+			<form class="novo" action="/novo_user" method="POST">
+			<h1>NOVO USUÁRIO DO SISTEMA</h1>
+
+			<label  class="desc">NOME COMPLETO:</label>
+                <input class="espc" type="text" name="nome" id="nome" placeholder="----digite seu nome----"><br>
+			<label  class="desc">USUÁRIO:</label>
+                <input class="espc" type="text" name="user" id="user" placeholder="----novo usuário----"><br>
+            <label  class="desc">SENHA:</label>
+                <input class="espc" type="password" name="senha" id="senha" placeholder="----senha----"><br>
+
+                <button type="submit">FINALIZAR</button>
+
+                {% if mensagem8 %}
+                <script src="..//static/js/primeiro.js"></script>
+                <p class="msg2" id="mensagem8" style="color: green; text-align:center;"> {{ mensagem8 }}</p>
+                {% endif%} 
+               
+            </form>
+        	</div>
+
+</body>
+</html>

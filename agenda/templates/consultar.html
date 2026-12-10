@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Consultar Agendamentos</title>
+</head>
+<body>
+    <div class="bb">
+    <a href="{{ url_for('index') }}">
+    <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
+
+    <div class="direita-todos">
+    <span class="info_user_todos"> USUÁRIO: {% print (usuario | upper)%}</span>
+    <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
+    <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
+    </div>
+
+    </div>
+                    
+    <div class="container-consulta">
+        
+        <h1>CONSULTAR AGENDAMENTOS</h1>
+        <form id="consult" method="POST" action="/consultar">
+        <div class="linha-filtros">
+                <label class="desc" for="tabela">DOCUMENTO:</label>
+                <select name="tabela" id="tabela" required>
+                    <option value="">-- SELECIONE --</option>
+                    <option value="cni" {% if tabela == "cni" %} selected{% endif %}>CNI</option>
+                    <option value="te" {% if tabela == "te" %} selected{% endif %}>TITULO DE ELEITOR</option>
+                </select><br>
+
+                <label class="desc" for="nome">PESQUISAR POR NOME:</label>
+                    <input type="text" name="nome" id="nome" value="{{ nome_filtro or '' }}"><br>
+
+                <label class="desc" for="dataagendamento">PESQUISAR POR DATA:</label>
+                    <input type="date" name="dataagendamento" id="dataagendamento" value="{{ data_filtro or '' }}"><br>
+
+                <button type="submit">CONSULTAR</button>
+                
+        </div>
+        </form>
+    </div>         
+    <div class="registros">
+        {% if registros %}
+        <form action="/gerar_pdf" method="post" target="_blank">
+            <input type="hidden" name="tabela" value="{{ tabela }}">
+            <input type="hidden" name="dataagendamento" value="{{ data_filtro }}">
+            <button class="relatorio" type="submit">📄 Baixar Relatório em PDF</button>
+
+            {% if mensagem5 %}
+            <script src="..//static/js/primeiro.js"></script>
+            <span class=msg2 id="mensagem5" style="color: green; text-align:center;">{{ mensagem5 }}</span>
+            {% endif %}
+
+            {% if mensagem6 %}
+            <script src="..//static/js/primeiro.js"></script>
+            <span class=msg2 id="mensagem6" style="color: red; text-align:center;">{{ mensagem6 }}</span>
+            {% endif %}
+        </form>
+        <table>
+            <tr>
+                 <th>#</th>
+                <th>Nome</th>
+                <th>Número</th>
+                <th>Data-Agendamento</th>
+                <th>CPF</th>
+                <th>Localidade</th>
+                <th>Ação</th>
+            </tr>
+                {% for r in registros %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ r[2].upper() }}</td>
+                <td>{{ r[3] }}</td>
+                <td>{{ r[4] }}</td>
+                <td>{{ r[5] }}</td>
+                <td>{{ r[6].upper() }}</td>
+
+                <td>
+                <a href="/editar/{{ tabela }}/{{ r[0] }}"><button type="button">✏️ Editar</button></a>
+                <form action="/excluir/{{ tabela }}/{{ r[0] }}" method="post" style="display:inline;">
+                    <button type="submit" onclick="return confirm('Deseja excluir este registro?')">🗑️ Excluir</button>
+                </form>
+                </td>
+            </tr>
+                {% endfor %}
+                {% endif %}
+
+                {% if not registros %}
+                <p style="text-align:center; color:#4c1800;"><b>Nenhum agendamento encontrado</b></p>
+                {% endif %}
+        </table>
+    </div>           
+</body>
+</html>

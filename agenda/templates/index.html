@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Início | Sistema</title>
+</head>
+<body>
+    <h1>SISTEMA DE AGENDAMENTOS</h1>
+
+    <div class="principal">
+
+        <a href="{{ url_for('formulario') }}"><button type="button">AGENDAR  </button></a>
+        <a href="{{ url_for('consultar_dados') }}"><button type="button">CONSULTAR AGENDAMENTOS </button></a>
+        {% if usuario == "rangel" %}
+        <a href="{{ url_for('auditoria') }}"><button type="button">RELATÓRIO DE AUDITÓRIA </button></a>
+
+        <a href="{{ url_for('novo') }}"><button type="button">NOVO USUÁRIO </button></a>
+        {% endif %}
+        <a href="{{ url_for('sobre') }}"><button type="button">SOBRE</button></a>
+        
+        <a href="{{ url_for('logout') }}"><button type="button" >SAIR</button></a>
+        
+        <span class="info_user"> USUÁRIO: {% print (usuario | upper)%}</span>
+    
+  </div>
+  <a href="https://www.morpara.ba.gov.br">
+    <img src="{{ url_for('static', filename='midias/logo3.png') }}" alt="Logo Prefeitura de Morpará" class="logo-index"></a>
+</body>
+</html>

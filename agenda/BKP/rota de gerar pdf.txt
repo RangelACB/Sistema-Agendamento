@@ -1,0 +1,90 @@
+@app.route('/gerar_pdf', methods=['POST'])
+def gerar_pdf():
+    tabela = request.form.get('tabela')
+    data_filtro = request.form.get('dataagendamento')
+
+    if not tabela:
+        return "Erro: tabela não informada!", 400
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    # Se houver filtro por data
+    if data_filtro:
+        cursor.execute(f"""
+            SELECT id, documento, nome, numero, dataagendamento, cpf 
+            FROM {tabela} 
+            WHERE dataagendamento = %s
+            ORDER BY id ASC
+        """, (data_filtro,))
+    else:
+        cursor.execute(f"""
+            SELECT id, documento, nome, numero, dataagendamento, cpf 
+            FROM {tabela}
+            ORDER BY id ASC
+        """)
+
+    registros = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    # Cria o PDF em memória
+    buffer = io.BytesIO()
+    p = canvas.Canvas(buffer, pagesize=A4)
+
+    # Cabeçalho
+    p.setFont("Helvetica-Bold", 16)
+    p.drawString(180, 810, "Relatório de Agendamentos")
+
+    p.setFont("Helvetica", 10)
+    if data_filtro:
+        p.drawString(50, 790, f"Data do agendamento: {data_filtro}")
+        p.drawString(50, 775, f"Tabela: {tabela.upper()}")
+
+    # Cabeçalho da tabela
+    p.setFont("Helvetica-Bold", 10)
+    y = 750
+    p.drawString(40, y, "ID")
+    p.drawString(70, y, "Documento")
+    p.drawString(150, y, "Nome")
+    p.drawString(300, y, "Número")
+    p.drawString(400, y, "Data")
+    p.drawString(470, y, "CPF")
+    p.line(40, y-2, 550, y-2)
+
+    # Linhas dos dados
+    p.setFont("Helvetica", 10)
+    y -= 18
+    for id, documento, nome, numero, dataagendamento, cpf in registros:
+        # Formata data
+        if isinstance(dataagendamento, (date, datetime)):
+            data_fmt = dataagendamento.strftime('%d/%m/%Y')
+        else:
+            data_fmt = str(dataagendamento)
+        nome = str(nome).upper()  # ← alterado
+        documento = str(documento).upper()  # ← alterado
+
+        p.drawString(40, y, str(id))
+        p.drawString(70, y, str(documento))
+        p.drawString(150, y, str(nome)[:25])  # corta nome longo
+        p.drawString(300, y, str(numero))
+        p.drawString(400, y, data_fmt)
+        p.drawString(470, y, str(cpf))
+        y -= 18
+
+        if y < 60:  # quebra de página
+            p.showPage()
+            p.setFont("Helvetica", 10)
+            y = 800
+
+    p.showPage()
+    p.save()
+    buffer.seek(0)
+
+    # Envia PDF para download
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name=f"relatorio_{tabela}.pdf",
+        mimetype='application/pdf'
+    )
