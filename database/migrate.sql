@@ -1,0 +1,15 @@
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS perfil VARCHAR(20) NOT NULL DEFAULT 'atendente';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE auditoria ADD COLUMN IF NOT EXISTS dados_anteriores JSONB;
+ALTER TABLE auditoria ADD COLUMN IF NOT EXISTS dados_novos JSONB;
+ALTER TABLE auditoria ADD COLUMN IF NOT EXISTS ip VARCHAR(45);
+
+CREATE INDEX IF NOT EXISTS idx_cni_data ON cni (dataagendamento);
+CREATE INDEX IF NOT EXISTS idx_cni_cpf ON cni (cpf);
+CREATE INDEX IF NOT EXISTS idx_cni_nome ON cni (nome);
+CREATE INDEX IF NOT EXISTS idx_te_data ON te (dataagendamento);
+CREATE INDEX IF NOT EXISTS idx_te_cpf ON te (cpf);
+CREATE INDEX IF NOT EXISTS idx_te_nome ON te (nome);
+CREATE INDEX IF NOT EXISTS idx_auditoria_data ON auditoria (data_hora DESC);

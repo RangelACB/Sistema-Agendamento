@@ -50,3 +50,14 @@ Atuou em todas as etapas do projeto — desde a criação da interface até a in
    python -m unittest discover -s tests -v
    ```
 
+## Publicação com Docker
+
+1. Crie o arquivo `.env` a partir de `.env.example`.
+2. Defina uma senha forte em `DB_PASSWORD` e `SECRET_KEY`.
+3. Execute:
+   ```bat
+   docker compose up -d --build
+   ```
+4. O sistema ficará disponível em `http://localhost:5000`.
+5. Use HTTPS por meio de um proxy reverso ou plataforma de hospedagem.
+

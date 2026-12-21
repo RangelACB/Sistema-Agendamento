@@ -1,8 +1,12 @@
-from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, abort
+from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, abort, g
 import psycopg2
 from functools import wraps
 import os
 from dotenv import load_dotenv
+from flask_wtf.csrf import CSRFProtect
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+import logging
 from datetime import datetime, date
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
@@ -12,6 +16,14 @@ from textwrap import wrap
 load_dotenv()
 
 app = Flask(__name__)
+
+csrf = CSRFProtect(app)
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    default_limits=[],
+    storage_uri=os.getenv('RATE_LIMIT_STORAGE_URI', 'memory://'),
+)
 
 app.secret_key = os.getenv('SECRET_KEY')
 if not app.secret_key:
@@ -26,6 +38,8 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.getenv('SESSION_COOKIE_SECURE', 'false').lower() == 'true',
     PERMANENT_SESSION_LIFETIME=int(os.getenv('SESSION_LIFETIME_MINUTES', '480')) * 60,
 )
+
+app.config['WTF_CSRF_TIME_LIMIT'] = int(os.getenv('CSRF_TOKEN_LIFETIME_SECONDS', '3600'))
 
 TABELAS_PERMITIDAS = {'cni', 'te'}
 LIMITE_POR_DOCUMENTO = int(os.getenv('LIMITE_POR_DOCUMENTO', '10'))
@@ -62,6 +76,52 @@ def validar_tabela(tabela):
         raise ValueError('Tabela invalida.')
     return tabela
 
+
+@app.after_request
+def adicionar_cabecalhos_seguranca(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault(
+        'Permissions-Policy',
+        'camera=(), microphone=(), geolocation=()',
+    )
+    response.headers.setdefault(
+        'Content-Security-Policy',
+        "default-src 'self'; img-src 'self' data: https://www.morpara.ba.gov.br; "
+        "style-src 'self' 'unsafe-inline'; script-src 'self'",
+    )
+    return response
+
+
+@app.errorhandler(403)
+def acesso_negado(error):
+    return render_template('erro.html', codigo=403, mensagem='Acesso negado.'), 403
+
+
+@app.errorhandler(404)
+def nao_encontrado(error):
+    return render_template('erro.html', codigo=404, mensagem='Página não encontrada.'), 404
+
+
+@app.errorhandler(500)
+def erro_interno(error):
+    app.logger.exception('Erro interno não tratado')
+    return render_template('erro.html', codigo=500, mensagem='Erro interno do servidor.'), 500
+
+
+@app.route('/health')
+def health():
+    try:
+        with conectar_postgres() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute('SELECT 1')
+                cursor.fetchone()
+        return jsonify(status='ok'), 200
+    except Exception:
+        app.logger.exception('Falha de saúde do banco')
+        return jsonify(status='error'), 503
+
 #Função de conexão com banco
 def conectar_postgres():
     return psycopg2.connect(
@@ -91,6 +151,7 @@ def registrar_auditoria(usuario, tabela, acao, registro_id):
 
 # LOGIN E AUTENTICAÇÃO
 @app.route('/', methods=['GET', 'POST'])
+@limiter.limit(os.getenv('LOGIN_RATE_LIMIT', '5 per minute'))
 def login():
     if request.method == 'POST':
         usuario = request.form.get('usuario', '').strip()
@@ -106,7 +167,9 @@ def login():
         # Compara usuário e senha (criptografada ou texto)
         query = """
             SELECT * FROM usuarios
-            WHERE usuario = %s AND senha = crypt(%s, senha);
+            WHERE usuario = %s
+              AND ativo = TRUE
+              AND senha = crypt(%s, senha);
         """
         cur.execute(query, (usuario, senha))
         user = cur.fetchone()
@@ -206,11 +269,20 @@ def receber_dados():
         dataagendamento = datetime.strptime(dataagendamento, '%Y-%m-%d').date()
     except ValueError:
         return "Data inválida.", 400
+    if dataagendamento < date.today():
+        return "Não é permitido agendar em datas passadas.", 400
+
+    cpf = ''.join(filter(str.isdigit, cpf))
    
     conn = conectar_postgres()
     cursor = conn.cursor()
 
     tabela = validar_tabela(documento)
+
+    cursor.execute(
+        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+        (f"{tabela}:{dataagendamento.isoformat()}",),
+    )
 
     # Limite por documento e data
     cursor.execute(f"""
@@ -570,10 +642,17 @@ def atualizar():
         dataagendamento = datetime.strptime(data_str, '%Y-%m-%d').date()
     except ValueError:
         return "Data inválida. Use o formato corretamente.", 400
+    if dataagendamento < date.today():
+        return "Não é permitido agendar em datas passadas.", 400
 
     # Conexão com o banco
     conn = conectar_postgres()
     cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+        (f"{tabela}:{dataagendamento.isoformat()}",),
+    )
 
     # Verifica limite por documento para a nova data
     # Ignorando o próprio registro
@@ -750,11 +829,20 @@ def datas_disponiveis():
     return jsonify(eventos)
 
 if __name__ == '__main__':
-    app.run(
-        host=os.getenv('FLASK_HOST', '127.0.0.1'),
-        port=int(os.getenv('FLASK_PORT', '5000')),
-        debug=os.getenv('FLASK_DEBUG', 'false').lower() == 'true',
-    )
+    if os.getenv('FLASK_DEBUG', 'false').lower() == 'true':
+        app.run(
+            host=os.getenv('FLASK_HOST', '127.0.0.1'),
+            port=int(os.getenv('FLASK_PORT', '5000')),
+            debug=True,
+        )
+    else:
+        from waitress import serve
+        serve(
+            app,
+            host=os.getenv('FLASK_HOST', '127.0.0.1'),
+            port=int(os.getenv('FLASK_PORT', '5000')),
+            threads=int(os.getenv('WAITRESS_THREADS', '8')),
+        )
 
 
 

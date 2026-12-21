@@ -5,24 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="../static/css/estilos.css">
     <title>Login | Sistema de Agendamento</title>
-    <img src="../static/midias/logo2.png" alt="Logo Prefeitura de Morpará" class="logo">
 </head>
 <body>
-    <div class="login-container">
-        <form id="login" method="POST">
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <header>
+        <img src="../static/midias/logo2.png" alt="Prefeitura de Morpará" class="logo">
+    </header>
+    <main id="conteudo-principal" class="login-container">
+        <form id="login" method="POST" aria-label="Formulário de acesso">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <h1>LOGIN</h1>
-            <input class="inplogin" type="text" id="usuario" name="usuario" placeholder="Digite seu usuário" required><br>
-
-            <input class="inplogin" type="password" id="senha" name="senha" placeholder="Digite sua senha" required><br>
-
+            <label for="usuario">Usuário</label><br>
+            <input class="inplogin" type="text" id="usuario" name="usuario" autocomplete="username" placeholder="Digite seu usuário" required><br>
+            <label for="senha">Senha</label><br>
+            <input class="inplogin" type="password" id="senha" name="senha" autocomplete="current-password" placeholder="Digite sua senha" required><br>
             <button type="submit">ENTRAR</button>
 
         </form>
          {% if mensagem7 %}
-            <script src="..//static/js/primeiro.js"></script>
-            <p class="msg2" id="mensagem7" style="color: red; text-align:center;"> {{ mensagem7 }}</p>
+            <p class="msg2" id="mensagem7" role="alert" style="color: #b00020; text-align:center;">{{ mensagem7 }}</p>
             {% endif%}   
-    </div>
+    </main>
+    <script src="../static/js/primeiro.js"></script>
            
 </body>
 </html>

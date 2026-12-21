@@ -7,6 +7,8 @@
     <title>Editar Agendamento</title>
 </head>
 <body>
+   <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+   <main id="conteudo-principal">
    <div class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
@@ -21,26 +23,29 @@
      <div class = "container-consulta">
         <h1>EDITAR AGENDAMENTO</h1>
         <form action="{{ url_for('atualizar') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="id" value="{{ registro[0] }}">
             <input type="hidden" name="tabela" value="{{ tabela }}">
 
 
-            <label  class="desc">NOME COMPLETO:</label><br>
-            <input class="espc" type="text" name="nome" id="nome" value="{{ registro[1] }}"><br>
+            <label class="desc" for="nome">NOME COMPLETO:</label><br>
+            <input class="espc" type="text" name="nome" id="nome" value="{{ registro[1] }}" required><br>
 
-            <label>TELEFONE/CELULAR:</label>
-            <input type="text" name="numero" value="{{ registro[2] }}" required><br>
+            <label for="numero">TELEFONE/CELULAR:</label>
+            <input id="numero" type="text" name="numero" value="{{ registro[2] }}" required><br>
 
-            <label>DATA DO AGENDAMENTO:</label>
-            <input type="date" name="dataagendamento" value="{{ registro[3] }}" required><br>
+            <label for="dataagendamento">DATA DO AGENDAMENTO:</label>
+            <input id="dataagendamento" type="date" name="dataagendamento" value="{{ registro[3] }}" required><br>
 
             <button type="submit">ATUALIZAR</button>
 
             {% if mensagem %}
         <script src="..//static/js/primeiro.js"></script>
-        <p id="mensagem" style="color: green; text-align:left;">{{ mensagem }}</p>
+        <p id="mensagem" role="status" style="color: #246b2b; text-align:left;">{{ mensagem }}</p>
                 {% endif %}
         </form>
     </div>
+   </main>
+   <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

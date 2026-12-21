@@ -7,6 +7,8 @@
     <title>Agendamento</title>
 </head>
 <body>
+   <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+   <main id="conteudo-principal">
    <div class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
@@ -24,25 +26,33 @@
         <div class="coluna formulario">
             <h1>AGENDAMENTO</h1>
                {% if mensagem11 %}
-        <script src="..//static/js/primeiro.js"></script>
         <p class="msg2" id="mensagem11" style="color: green; text-align:left;">{{ mensagem11 }}</p>
         {% endif %}
 
 
-            <form class="agenda" action="/enviar" method="POST">
-            <label class="desc">DOCUMENTO:</label><br>
-            <input class="espc" type="radio" name="documento" value="cni" onclick="mostrarImagem('cni')" required> IDENTIDADE
-            <input class="espc"  type="radio" name="documento" value="te" onclick="mostrarImagem('te')" required> TITULO<br>
+            <form class="agenda" action="/enviar" method="POST" aria-label="Novo agendamento">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <fieldset>
+            <legend class="desc">DOCUMENTO:</legend>
+            <input class="espc" id="documento-cni" type="radio" name="documento" value="cni" required>
+            <label for="documento-cni">IDENTIDADE</label>
+            <input class="espc" id="documento-te" type="radio" name="documento" value="te" required>
+            <label for="documento-te">TÍTULO</label>
+            </fieldset>
 
                  
-            <label class="desc">LOCALIDADE:</label><br>
-            <input class="espc" type="radio" name="localidade" value="sede"   required > SEDE
-            <input class="espc"  type="radio" name="localidade" value="interior" required> INTERIOR
-            
-            <input class="espc"  id ="localidade" type="radio" name="localidade" value="outros" required> OUTRO MUNICIPIO<br>
+            <fieldset>
+            <legend class="desc">LOCALIDADE:</legend>
+            <input class="espc" id="localidade-sede" type="radio" name="localidade" value="sede" required>
+            <label for="localidade-sede">SEDE</label>
+            <input class="espc" id="localidade-interior" type="radio" name="localidade" value="interior" required>
+            <label for="localidade-interior">INTERIOR</label>
+            <input class="espc" id="localidade-outros" type="radio" name="localidade" value="outros" required>
+            <label for="localidade-outros">OUTRO MUNICÍPIO</label>
+            </fieldset>
         
-            <label  class="desc">NOME COMPLETO:</label><br>
-                <input class="espc" type="text" name="nome" id="nome" placeholder="----Digite seu nome----" required>
+            <label class="desc" for="nome">NOME COMPLETO:</label><br>
+                <input class="espc" type="text" name="nome" id="nome" placeholder="Digite seu nome completo" required>
             <div class="linha-nome-imagem"></div>
             <div class="coluna-nome"></div>
 
@@ -72,16 +82,16 @@
             <button type="submit">FINALIZAR CADASTRO</button>
 
         {% if mensagem %}
-        <script src="..//static/js/primeiro.js"></script>
-        <p class="msg2" id="mensagem" style="color: green; text-align:left;">{{ mensagem }}</p>
+        <p class="msg2" id="mensagem" role="status" aria-live="polite" style="color: #246b2b; text-align:left;">{{ mensagem }}</p>
         {% endif %}
 
         </form>
         </div>
             <div class="coluna imagem">
-            <script src="..//static/js/primeiro.js"></script>
             <img id="imagemDocumento" src="" alt="Prévia do documento" style="display:none;">
         </div>
-    </div> 
+    </div>
+   </main>
+   <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

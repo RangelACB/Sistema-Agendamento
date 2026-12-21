@@ -7,6 +7,8 @@
     <title>Novo Usuário</title>
 </head>
 <body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <main id="conteudo-principal">
     <div class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
@@ -22,24 +24,27 @@
 
 			<div class="container-novo_user">
 			<form class="novo" action="/novo_user" method="POST">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 			<h1>NOVO USUÁRIO DO SISTEMA</h1>
 
-			<label  class="desc">NOME COMPLETO:</label>
-                <input class="espc" type="text" name="nome" id="nome" placeholder="----digite seu nome----"><br>
-			<label  class="desc">USUÁRIO:</label>
-                <input class="espc" type="text" name="user" id="user" placeholder="----novo usuário----"><br>
-            <label  class="desc">SENHA:</label>
-                <input class="espc" type="password" name="senha" id="senha" placeholder="----senha----"><br>
+			<label class="desc" for="nome">NOME COMPLETO:</label>
+                <input class="espc" type="text" name="nome" id="nome" placeholder="Digite o nome completo" required><br>
+			<label class="desc" for="user">USUÁRIO:</label>
+                <input class="espc" type="text" name="user" id="user" autocomplete="username" placeholder="Digite o novo usuário" required><br>
+            <label class="desc" for="senha">SENHA:</label>
+                <input class="espc" type="password" name="senha" id="senha" autocomplete="new-password" placeholder="Digite a senha" required><br>
 
                 <button type="submit">FINALIZAR</button>
 
                 {% if mensagem8 %}
                 <script src="..//static/js/primeiro.js"></script>
-                <p class="msg2" id="mensagem8" style="color: green; text-align:center;"> {{ mensagem8 }}</p>
+                <p class="msg2" id="mensagem8" role="status" style="color: #246b2b; text-align:center;">{{ mensagem8 }}</p>
                 {% endif%} 
                
             </form>
         	</div>
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 
 </body>
 </html>

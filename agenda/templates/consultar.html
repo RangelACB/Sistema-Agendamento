@@ -7,6 +7,8 @@
     <title>Consultar Agendamentos</title>
 </head>
 <body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <main id="conteudo-principal">
     <div class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
@@ -23,6 +25,7 @@
         
         <h1>CONSULTAR AGENDAMENTOS</h1>
         <form id="consult" method="POST" action="/consultar">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="linha-filtros">
                 <label class="desc" for="tabela">DOCUMENTO:</label>
                 <select name="tabela" id="tabela" required>
@@ -45,6 +48,7 @@
     <div class="registros">
         {% if registros %}
         <form action="/gerar_pdf" method="post" target="_blank">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="tabela" value="{{ tabela }}">
             <input type="hidden" name="dataagendamento" value="{{ data_filtro }}">
             <button class="relatorio" type="submit">📄 Baixar Relatório em PDF</button>
@@ -59,16 +63,20 @@
             <span class=msg2 id="mensagem6" style="color: red; text-align:center;">{{ mensagem6 }}</span>
             {% endif %}
         </form>
-        <table>
+        <table aria-label="Agendamentos encontrados">
+            <caption>Lista de agendamentos encontrados</caption>
+            <thead>
             <tr>
-                 <th>#</th>
-                <th>Nome</th>
-                <th>Número</th>
-                <th>Data-Agendamento</th>
-                <th>CPF</th>
-                <th>Localidade</th>
-                <th>Ação</th>
+                 <th scope="col">#</th>
+                <th scope="col">Nome</th>
+                <th scope="col">Número</th>
+                <th scope="col">Data-Agendamento</th>
+                <th scope="col">CPF</th>
+                <th scope="col">Localidade</th>
+                <th scope="col">Ação</th>
             </tr>
+            </thead>
+            <tbody>
                 {% for r in registros %}
             <tr>
                 <td>{{ loop.index }}</td>
@@ -81,17 +89,21 @@
                 <td>
                 <a href="/editar/{{ tabela }}/{{ r[0] }}"><button type="button">✏️ Editar</button></a>
                 <form action="/excluir/{{ tabela }}/{{ r[0] }}" method="post" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" onclick="return confirm('Deseja excluir este registro?')">🗑️ Excluir</button>
                 </form>
                 </td>
             </tr>
                 {% endfor %}
+            </tbody>
                 {% endif %}
 
                 {% if not registros %}
                 <p style="text-align:center; color:#4c1800;"><b>Nenhum agendamento encontrado</b></p>
                 {% endif %}
         </table>
-    </div>           
+    </div>
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

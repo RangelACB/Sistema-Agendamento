@@ -8,6 +8,8 @@
 
 </head>
 <body>
+     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+     <main id="conteudo-principal">
      <div class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
@@ -23,15 +25,15 @@
     <div class = "container-consulta">
         <h1>📜 RELATÓRIO DE AUDITORIA</h1>
         <form method="get" action="/auditoria">
-        <label>DOCUMENTO:</label>
-        <select name="tabela">
+        <label for="tabela">DOCUMENTO:</label>
+        <select id="tabela" name="tabela">
             <option value="">TODAS</option>
             <option value="cni">CNI</option>
             <option value="te">TE</option>
         </select>
 
-        <label>AÇÃO</label>
-        <select name="acao">
+        <label for="acao">AÇÃO</label>
+        <select id="acao" name="acao">
             <option value="">TODAS</option>
             <option value="inseriu">INSERIU</option>
             <option value="atualizou">ATUALIZOU</option>
@@ -41,15 +43,18 @@
         <button type="submit">FILTRAR</button>
         </form>
 
-        <table border="1" cellpadding="6" cellspacing="0">
+        <table aria-label="Registros de auditoria" border="1" cellpadding="6" cellspacing="0">
+            <thead>
         <tr>
-            <th>USUÁRIO</th>
-            <th>AÇÃO</th>
-            <th>DOCUMENTO</th>
-            <th>ID</th>
-            <th>NOME</th>
-            <th>DATA/HORA</th>
+            <th scope="col">USUÁRIO</th>
+            <th scope="col">AÇÃO</th>
+            <th scope="col">DOCUMENTO</th>
+            <th scope="col">ID</th>
+            <th scope="col">NOME</th>
+            <th scope="col">DATA/HORA</th>
         </tr>
+            </thead>
+            <tbody>
         {% for r in registros %}
         <tr>
             <td>{{ r[0] | capitalize}}</td>
@@ -60,7 +65,10 @@
             <td>{{ r[5].strftime('%d/%m/%Y %H:%M:%S') }}</td>
         </tr>
         {% endfor %}
+            </tbody>
         </table>
     </div>
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

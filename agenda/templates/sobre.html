@@ -7,6 +7,8 @@
     <title>SOBRE</title>
     </head> 
 <body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <main id="conteudo-principal">
     <div class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
@@ -16,6 +18,8 @@
     <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
     <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
     </div>
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 
     </div>
      
