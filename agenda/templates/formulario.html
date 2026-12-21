@@ -10,15 +10,24 @@
    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
    <main id="conteudo-principal">
    <div class="bb">
+    {% if usuario %}
     <a href="{{ url_for('index') }}">
-    <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
+    <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
     <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
     <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
     </div>
+    {% else %}
+    <a href="{{ url_for('agendar') }}">
+    <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo"></a>
 
+    <div class="direita-todos">
+    <a href="{{ url_for('meus_agendamentos') }}"><button type="button">MEUS AGENDAMENTOS</button></a>
+    <a href="{{ url_for('login') }}"><button type="button">ACESSO ADMINISTRATIVO</button></a>
+    </div>
+    {% endif %}
     </div>
     
 

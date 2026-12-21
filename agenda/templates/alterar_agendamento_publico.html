@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Alterar Data do Agendamento</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <main id="conteudo-principal">
+        <div class="container-consulta">
+            <h1>ALTERAR DATA DO AGENDAMENTO</h1>
+            <p><strong>Nome:</strong> {{ registro[1] }}</p>
+            <form method="POST" action="{{ url_for('alterar_meu_agendamento', tabela=tabela, id=registro[0]) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="dataagendamento">Nova data:</label>
+                <input type="date" id="dataagendamento" name="dataagendamento" value="{{ registro[3] }}" required>
+                <button type="submit">SALVAR NOVA DATA</button>
+                <a href="{{ url_for('meus_agendamentos') }}"><button type="button">VOLTAR</button></a>
+            </form>
+        </div>
+    </main>
+</body>
+</html>

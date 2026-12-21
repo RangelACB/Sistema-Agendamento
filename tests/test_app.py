@@ -39,7 +39,7 @@ class RouteProtectionTests(unittest.TestCase):
     def test_index_redirects_without_login(self):
         response = self.client.get('/index')
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.location.endswith('/'))
+        self.assertTrue(response.location.endswith('/login'))
 
     def test_audit_requires_admin(self):
         with self.client.session_transaction() as flask_session:
@@ -52,10 +52,11 @@ class RouteProtectionTests(unittest.TestCase):
 class AccessibilityTests(unittest.TestCase):
     def setUp(self):
         app.config['TESTING'] = True
+        app.config['WTF_CSRF_ENABLED'] = False
         self.client = app.test_client()
 
     def test_login_has_skip_link_and_field_labels(self):
-        response = self.client.get('/')
+        response = self.client.get('/login')
         html = response.get_data(as_text=True)
         self.assertIn('class="skip-link"', html)
         self.assertIn('for="usuario"', html)
@@ -70,6 +71,30 @@ class AccessibilityTests(unittest.TestCase):
         html = response.get_data(as_text=True)
         self.assertIn('<main id="conteudo-principal">', html)
         self.assertIn('<nav class="principal"', html)
+
+    def test_public_home_redirects_to_agendamento(self):
+        response = self.client.get('/', follow_redirects=False)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith('/agendar'))
+
+    def test_public_agendamento_does_not_require_login(self):
+        response = self.client.get('/agendar')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('ACESSO ADMINISTRATIVO', html)
+
+    def test_my_agendamentos_requires_valid_cpf(self):
+        response = self.client.post(
+            '/meus-agendamentos',
+            data={'cpf': '111.111.111-11'},
+        )
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('Informe um CPF válido.', html)
+
+    def test_public_edit_requires_authorization(self):
+        response = self.client.get('/meus-agendamentos/editar/cni/1')
+        self.assertEqual(response.status_code, 403)
 
 
 if __name__ == '__main__':

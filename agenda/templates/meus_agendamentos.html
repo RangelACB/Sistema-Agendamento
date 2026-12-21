@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Meus Agendamentos</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <main id="conteudo-principal">
+        <div class="bb">
+            <a href="{{ url_for('agendar') }}">
+                <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
+            </a>
+            <div class="direita-todos">
+                <a href="{{ url_for('agendar') }}"><button type="button">NOVO AGENDAMENTO</button></a>
+                <a href="{{ url_for('login') }}"><button type="button">ACESSO ADMINISTRATIVO</button></a>
+            </div>
+        </div>
+
+        <div class="container-consulta">
+            <h1>MEUS AGENDAMENTOS</h1>
+
+            {% if mensagem %}
+            <p role="status" aria-live="polite" style="color:#246b2b;"><strong>{{ mensagem }}</strong></p>
+            {% endif %}
+
+            <form method="POST" action="{{ url_for('meus_agendamentos') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="cpf">CPF:</label>
+                <input type="text" id="cpf" name="cpf" value="{{ cpf or '' }}" placeholder="000.000.000-00" autocomplete="off" required>
+                <button type="submit">LOCALIZAR AGENDAMENTOS</button>
+            </form>
+
+            {% if erro %}
+            <p role="alert" style="color:#b00020;"><strong>{{ erro }}</strong></p>
+            {% endif %}
+
+            {% if cpf and not registros %}
+            <p>Nenhum agendamento encontrado para este CPF.</p>
+            {% endif %}
+
+            {% if registros %}
+            <table aria-label="Meus agendamentos">
+                <caption>Agendamentos encontrados para o CPF informado</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Documento</th>
+                        <th scope="col">Nome</th>
+                        <th scope="col">Telefone</th>
+                        <th scope="col">Data</th>
+                        <th scope="col">Localidade</th>
+                        <th scope="col">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for registro in registros %}
+                    <tr>
+                        <td>{{ registro.tabela | upper }}</td>
+                        <td>{{ registro.nome }}</td>
+                        <td>{{ registro.numero }}</td>
+                        <td>{{ registro.data }}</td>
+                        <td>{{ registro.localidade | upper }}</td>
+                        <td>
+                            <a href="{{ url_for('alterar_meu_agendamento', tabela=registro.tabela, id=registro.id) }}">
+                                <button type="button">Alterar data</button>
+                            </a>
+                            <form action="{{ url_for('excluir_meu_agendamento', tabela=registro.tabela, id=registro.id) }}" method="POST" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" onclick="return confirm('Deseja excluir este agendamento?')">Excluir</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </div>
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
+</body>
+</html>

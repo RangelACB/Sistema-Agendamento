@@ -150,7 +150,7 @@ def registrar_auditoria(usuario, tabela, acao, registro_id):
 
 
 # LOGIN E AUTENTICAÇÃO
-@app.route('/', methods=['GET', 'POST'])
+@app.route('/login', methods=['GET', 'POST'])
 @limiter.limit(os.getenv('LOGIN_RATE_LIMIT', '5 per minute'))
 def login():
     if request.method == 'POST':
@@ -185,6 +185,11 @@ def login():
             return render_template('login.html', mensagem7=f'Usuário ou senha incorretos')
 
     return render_template('login.html')
+
+
+@app.route('/')
+def inicio():
+    return redirect(url_for('agendar'))
 
 
 @app.route('/logout')
@@ -239,8 +244,207 @@ def validar_cpf(cpf: str) -> bool:
 def formulario():
     return render_template('formulario.html', usuario=session['usuario'])  
 
+
+@app.route('/agendar')
+def agendar():
+    return render_template(
+        'formulario.html',
+        usuario=None,
+        area_publica=True,
+    )
+
+
+def buscar_agendamentos_por_cpf(cpf):
+    registros = []
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    for tabela in TABELAS_PERMITIDAS:
+        cursor.execute(f"""
+            SELECT id, nome, numero, dataagendamento, cpf, localidade
+            FROM {tabela}
+            WHERE regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
+            ORDER BY dataagendamento ASC, id ASC
+        """, (cpf,))
+
+        for registro in cursor.fetchall():
+            registro_id, nome, numero, dataagendamento, cpf_registro, localidade = registro
+            data_formatada = (
+                dataagendamento.strftime('%d/%m/%Y')
+                if isinstance(dataagendamento, (date, datetime))
+                else str(dataagendamento)
+            )
+            registros.append({
+                'tabela': tabela,
+                'id': registro_id,
+                'nome': nome,
+                'numero': numero,
+                'data': data_formatada,
+                'data_iso': (
+                    dataagendamento.isoformat()
+                    if isinstance(dataagendamento, (date, datetime))
+                    else str(dataagendamento)
+                ),
+                'cpf': cpf_registro,
+                'localidade': localidade,
+            })
+
+    cursor.close()
+    conn.close()
+    return registros
+
+
+def cpf_esta_autorizado(tabela, registro_id):
+    cpf_publico = session.get('cpf_publico')
+    if not cpf_publico:
+        return False
+
+    try:
+        tabela = validar_tabela(tabela)
+    except ValueError:
+        return False
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute(f"""
+        SELECT 1
+        FROM {tabela}
+        WHERE id = %s
+          AND regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
+    """, (registro_id, cpf_publico))
+    autorizado = cursor.fetchone() is not None
+    cursor.close()
+    conn.close()
+    return autorizado
+
+
+@app.route('/meus-agendamentos', methods=['GET', 'POST'])
+@limiter.limit(os.getenv('PUBLIC_SEARCH_RATE_LIMIT', '10 per minute'))
+def meus_agendamentos():
+    cpf = session.get('cpf_publico')
+    mensagem = request.args.get('mensagem')
+    erro = None
+    registros = []
+
+    if request.method == 'POST':
+        cpf_informado = ''.join(filter(str.isdigit, request.form.get('cpf', '')))
+        if not validar_cpf(cpf_informado):
+            erro = 'Informe um CPF válido.'
+        else:
+            cpf = cpf_informado
+            session['cpf_publico'] = cpf
+            session.permanent = True
+
+    if cpf:
+        registros = buscar_agendamentos_por_cpf(cpf)
+
+    return render_template(
+        'meus_agendamentos.html',
+        usuario=None,
+        registros=registros,
+        cpf=cpf,
+        mensagem=mensagem,
+        erro=erro,
+    )
+
+
+@app.route('/meus-agendamentos/editar/<tabela>/<int:id>', methods=['GET', 'POST'])
+@limiter.limit(os.getenv('PUBLIC_ACTION_RATE_LIMIT', '10 per minute'))
+def alterar_meu_agendamento(tabela, id):
+    if not cpf_esta_autorizado(tabela, id):
+        abort(403)
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    if request.method == 'POST':
+        data_str = request.form.get('dataagendamento', '').strip()
+        try:
+            nova_data = datetime.strptime(data_str, '%Y-%m-%d').date()
+        except ValueError:
+            cursor.close()
+            conn.close()
+            return "Data inválida.", 400
+
+        if nova_data < date.today():
+            cursor.close()
+            conn.close()
+            return "Não é permitido agendar em data passada.", 400
+
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))",
+            (f"{tabela}:{nova_data.isoformat()}",),
+        )
+        cursor.execute(f"""
+            SELECT COUNT(*)
+            FROM {tabela}
+            WHERE dataagendamento = %s
+              AND id != %s
+        """, (nova_data, id))
+
+        if cursor.fetchone()[0] >= LIMITE_POR_DOCUMENTO:
+            cursor.close()
+            conn.close()
+            return redirect(url_for(
+                'meus_agendamentos',
+                mensagem='Essa data já atingiu o limite de agendamentos.',
+            ))
+
+        cursor.execute(f"""
+            UPDATE {tabela}
+            SET dataagendamento = %s
+            WHERE id = %s
+        """, (nova_data, id))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        registrar_auditoria('PUBLICO', tabela, 'alterou_data', id)
+        return redirect(url_for(
+            'meus_agendamentos',
+            mensagem='Data do agendamento alterada com sucesso.',
+        ))
+
+    cursor.execute(f"""
+        SELECT id, nome, numero, dataagendamento
+        FROM {tabela}
+        WHERE id = %s
+    """, (id,))
+    registro = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    if not registro:
+        abort(404)
+
+    return render_template(
+        'alterar_agendamento_publico.html',
+        usuario=None,
+        tabela=tabela,
+        registro=registro,
+    )
+
+
+@app.route('/meus-agendamentos/excluir/<tabela>/<int:id>', methods=['POST'])
+@limiter.limit(os.getenv('PUBLIC_ACTION_RATE_LIMIT', '10 per minute'))
+def excluir_meu_agendamento(tabela, id):
+    if not cpf_esta_autorizado(tabela, id):
+        abort(403)
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute(f"DELETE FROM {tabela} WHERE id = %s", (id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+    registrar_auditoria('PUBLICO', tabela, 'excluiu_publicamente', id)
+
+    return redirect(url_for(
+        'meus_agendamentos',
+        mensagem='Agendamento excluído com sucesso.',
+    ))
+
+
 @app.route('/enviar', methods=['POST']) 
-@login_required
 def receber_dados():
     documento = request.form.get('documento', '').strip().lower()
     nome = request.form.get('nome', '').strip()
@@ -319,7 +523,8 @@ def receber_dados():
     registro_id = cursor.fetchone()[0]
     conn.commit()
 
-    registrar_auditoria(session['usuario'], tabela, 'inseriu', registro_id)
+    usuario_operacao = session.get('usuario', 'PUBLICO')
+    registrar_auditoria(usuario_operacao, tabela, 'inseriu', registro_id)
 
     cursor.close()
     conn.close()
