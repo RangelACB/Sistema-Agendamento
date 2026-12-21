@@ -12,7 +12,7 @@
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
-    <span class="info_user_todos"> USUÁRIO: {% print (usuario | upper)%}</span>
+    <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
     <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
     <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
     </div>
@@ -42,7 +42,7 @@
             <input class="espc"  id ="localidade" type="radio" name="localidade" value="outros" required> OUTRO MUNICIPIO<br>
         
             <label  class="desc">NOME COMPLETO:</label><br>
-                <input class="espc" type="text" name="nome" id="nome" placeholder="----Digite seu nome----">
+                <input class="espc" type="text" name="nome" id="nome" placeholder="----Digite seu nome----" required>
             <div class="linha-nome-imagem"></div>
             <div class="coluna-nome"></div>
 

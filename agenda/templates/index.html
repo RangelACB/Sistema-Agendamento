@@ -13,7 +13,7 @@
 
         <a href="{{ url_for('formulario') }}"><button type="button">AGENDAR  </button></a>
         <a href="{{ url_for('consultar_dados') }}"><button type="button">CONSULTAR AGENDAMENTOS </button></a>
-        {% if usuario == "rangel" %}
+        {% if is_admin %}
         <a href="{{ url_for('auditoria') }}"><button type="button">RELATÓRIO DE AUDITÓRIA </button></a>
 
         <a href="{{ url_for('novo') }}"><button type="button">NOVO USUÁRIO </button></a>
@@ -22,7 +22,7 @@
         
         <a href="{{ url_for('logout') }}"><button type="button" >SAIR</button></a>
         
-        <span class="info_user"> USUÁRIO: {% print (usuario | upper)%}</span>
+        <span class="info_user"> USUÁRIO: {{ usuario | upper }}</span>
     
   </div>
   <a href="https://www.morpara.ba.gov.br">

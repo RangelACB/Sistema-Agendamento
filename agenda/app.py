@@ -1,24 +1,75 @@
-from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, abort
 import psycopg2
+from functools import wraps
+import os
+from dotenv import load_dotenv
 from datetime import datetime, date
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 import io
 from textwrap import wrap
 
-
+load_dotenv()
 
 app = Flask(__name__)
 
-app.secret_key = 'chave_secreta_segura'  # necessária para usar sessão
+app.secret_key = os.getenv('SECRET_KEY')
+if not app.secret_key:
+    app.secret_key = os.urandom(32)
+    app.logger.warning(
+        'SECRET_KEY nao configurada; configure-a no ambiente antes de publicar.'
+    )
+
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_SECURE=os.getenv('SESSION_COOKIE_SECURE', 'false').lower() == 'true',
+    PERMANENT_SESSION_LIFETIME=int(os.getenv('SESSION_LIFETIME_MINUTES', '480')) * 60,
+)
+
+TABELAS_PERMITIDAS = {'cni', 'te'}
+LIMITE_POR_DOCUMENTO = int(os.getenv('LIMITE_POR_DOCUMENTO', '10'))
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if 'usuario' not in session:
+            return redirect(url_for('login'))
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if 'usuario' not in session:
+            return redirect(url_for('login'))
+
+        administradores = {
+            usuario.strip().lower()
+            for usuario in os.getenv('ADMIN_USERS', 'rangel').split(',')
+            if usuario.strip()
+        }
+        if session['usuario'].lower() not in administradores:
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def validar_tabela(tabela):
+    if tabela not in TABELAS_PERMITIDAS:
+        raise ValueError('Tabela invalida.')
+    return tabela
 
 #Função de conexão com banco
 def conectar_postgres():
     return psycopg2.connect(
-        host="localhost",
-        database="agenda",
-        user="postgres",
-        password="2312"
+        host=os.getenv('DB_HOST', 'localhost'),
+        port=os.getenv('DB_PORT', '5432'),
+        database=os.getenv('DB_NAME', 'agenda'),
+        user=os.getenv('DB_USER', 'postgres'),
+        password=os.getenv('DB_PASSWORD', ''),
     )
 
 # Função para registrar as ações de cada usuário
@@ -42,8 +93,11 @@ def registrar_auditoria(usuario, tabela, acao, registro_id):
 @app.route('/', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        usuario = request.form['usuario']
-        senha = request.form['senha']
+        usuario = request.form.get('usuario', '').strip()
+        senha = request.form.get('senha', '')
+
+        if not usuario or not senha:
+            return render_template('login.html', mensagem7='Informe usuario e senha.')
 
 
         conn = conectar_postgres()
@@ -62,6 +116,7 @@ def login():
 
         if user:
             session['usuario'] = usuario
+            session.permanent = True
             return redirect(url_for('index'))
         else:
             return render_template('login.html', mensagem7=f'Usuário ou senha incorretos')
@@ -72,16 +127,25 @@ def login():
 @app.route('/logout')
 def logout():
     session.pop('usuario', None)
+    session.clear()
     return redirect(url_for('login'))
 
 # -----------------------------
 # PÁGINA PRINCIPAL (só se logado)
 # -----------------------------
 @app.route('/index')
+@login_required
 def index():
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-    return render_template('index.html', usuario=session['usuario'])
+    administradores = {
+        usuario.strip().lower()
+        for usuario in os.getenv('ADMIN_USERS', 'rangel').split(',')
+        if usuario.strip()
+    }
+    return render_template(
+        'index.html',
+        usuario=session['usuario'],
+        is_admin=session['usuario'].lower() in administradores,
+    )
 
 
 
@@ -108,20 +172,28 @@ def validar_cpf(cpf: str) -> bool:
     return True
 
 @app.route('/formulario')
+@login_required
 def formulario():
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
     return render_template('formulario.html', usuario=session['usuario'])  
 
 @app.route('/enviar', methods=['POST']) 
+@login_required
 def receber_dados():
-    documento = request.form['documento']
-    nome = request.form['nome']
-    cpf = request.form['cpf']
-    numero = request.form['numero']
-    dataagendamento = request.form['dataagendamento']
-    localidade = request.form['localidade']
+    documento = request.form.get('documento', '').strip().lower()
+    nome = request.form.get('nome', '').strip()
+    cpf = request.form.get('cpf', '').strip()
+    numero = request.form.get('numero', '').strip()
+    dataagendamento = request.form.get('dataagendamento', '').strip()
+    localidade = request.form.get('localidade', '').strip().lower()
+
+    if documento not in ('cni', 'te'):
+        return "Documento invalido.", 400
+
+    if not nome:
+        return "Nome invalido.", 400
+
+    if localidade not in ('sede', 'interior', 'outros'):
+        return "Localidade invalida.", 400
 
     # valida CPF
     if len(cpf) > 14:
@@ -138,16 +210,9 @@ def receber_dados():
     conn = conectar_postgres()
     cursor = conn.cursor()
 
-    if documento == 'cni':
-        tabela = 'cni'
-    elif documento == 'te':
-        tabela = 'te'
-    else:
-        cursor.close()
-        conn.close()
-        return "Inválido"
+    tabela = validar_tabela(documento)
 
-    # 🔢 Limite de 10 agendamentos por data
+    # Limite por documento e data
     cursor.execute(f"""
         SELECT COUNT(*) 
         FROM {tabela} 
@@ -155,7 +220,7 @@ def receber_dados():
     """, (dataagendamento,))
     total = cursor.fetchone()[0]
 
-    if total >= 2:
+    if total >= LIMITE_POR_DOCUMENTO:
         cursor.close()
         conn.close()
         return render_template('formulario.html', mensagem11="⛔ Essa data já atingiu o limite de agendamentos.")
@@ -176,12 +241,11 @@ def receber_dados():
     sql = f"""
     INSERT INTO {tabela} (documento, nome, cpf, numero, dataagendamento, localidade) 
     VALUES (%s, %s, %s, %s, %s, %s)
+    RETURNING id
     """
     cursor.execute(sql, (documento, nome, cpf, numero, dataagendamento, localidade))
-    conn.commit()
-
-    cursor.execute(f"SELECT MAX(id) FROM {tabela}")
     registro_id = cursor.fetchone()[0]
+    conn.commit()
 
     registrar_auditoria(session['usuario'], tabela, 'inseriu', registro_id)
 
@@ -193,24 +257,32 @@ def receber_dados():
 
 
 @app.route('/consultar', methods=['GET', 'POST'])
+@login_required
 def consultar_dados():
     mensagem5 = request.args.get("mensagem5")
     mensagem6 = request.args.get("mensagem6")
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
     registros = []
 
     # Recuperar filtros anteriores da sessão
     tabela = session.get('tabela')
     data_filtro = session.get('data_filtro')
     nome_filtro = session.get('nome_filtro')
+    if tabela:
+        try:
+            tabela = validar_tabela(tabela)
+        except ValueError:
+            tabela = None
+            session.pop('tabela', None)
 
     # Se o usuário enviar novo formulário, atualiza os filtros
     if request.method == 'POST':
         tabela = request.form.get('tabela')
         data_filtro = request.form.get('dataagendamento')
         nome_filtro = request.form.get('nome')
+        try:
+            tabela = validar_tabela(tabela) if tabela else None
+        except ValueError:
+            return "Tabela invalida.", 400
 
         # Salvar filtros na sessão
         session['tabela'] = tabela
@@ -272,12 +344,17 @@ def consultar_dados():
         mensagem6=mensagem6
     )
 @app.route('/gerar_pdf', methods=['POST'])
+@login_required
 def gerar_pdf():
     tabela = request.form.get('tabela')
     data_filtro = request.form.get('dataagendamento')
 
     if not tabela:
         return "Erro: tabela não informada!", 400
+    try:
+        tabela = validar_tabela(tabela)
+    except ValueError:
+        return "Tabela invalida.", 400
 
     conn = conectar_postgres()
     cursor = conn.cursor()
@@ -420,11 +497,11 @@ def gerar_pdf():
 
 
 @app.route('/excluir/<tabela>/<int:id>', methods=['POST'])
+@login_required
 def excluir(tabela, id):
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
-    if tabela not in ['cni', 'te']:
+    try:
+        tabela = validar_tabela(tabela)
+    except ValueError:
         return "Tabela inválida.", 400
 
     try:
@@ -453,7 +530,13 @@ def excluir(tabela, id):
 
 # 1️⃣ — Abre o formulário de edição
 @app.route('/editar/<tabela>/<int:id>')
+@login_required
 def editar(tabela, id):
+    try:
+        tabela = validar_tabela(tabela)
+    except ValueError:
+        return "Tabela invalida.", 400
+
     conn = conectar_postgres()
     cursor = conn.cursor()
     cursor.execute(f"""
@@ -467,15 +550,21 @@ def editar(tabela, id):
 
 
 @app.route('/atualizar', methods=['POST'])
+@login_required
 def atualizar():
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
     id = request.form['id']
-    tabela = request.form['tabela']
-    nome = request.form['nome']
-    numero = request.form['numero']
-    data_str = request.form['dataagendamento']
+    tabela = request.form.get('tabela', '').strip().lower()
+    nome = request.form.get('nome', '').strip()
+    numero = request.form.get('numero', '').strip()
+    data_str = request.form.get('dataagendamento', '').strip()
+
+    try:
+        tabela = validar_tabela(tabela)
+    except ValueError:
+        return "Tabela invalida.", 400
+
+    if not nome:
+        return "Nome invalido.", 400
 
     try:
         dataagendamento = datetime.strptime(data_str, '%Y-%m-%d').date()
@@ -486,7 +575,7 @@ def atualizar():
     conn = conectar_postgres()
     cursor = conn.cursor()
 
-    # 🔢 Verifica limite de 10 agendamentos para a nova data
+    # Verifica limite por documento para a nova data
     # Ignorando o próprio registro
     cursor.execute(f"""
         SELECT COUNT(*)
@@ -497,7 +586,7 @@ def atualizar():
 
     total = cursor.fetchone()[0]
 
-    if total >= 10:
+    if total >= LIMITE_POR_DOCUMENTO:
         cursor.close()
         conn.close()
         return render_template(
@@ -536,12 +625,15 @@ def atualizar():
 
 
 @app.route('/auditoria', methods=['GET'])
+@admin_required
 def auditoria():
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
     acao = request.args.get('acao')
     tabela = request.args.get('tabela')
+    if tabela:
+        try:
+            tabela = validar_tabela(tabela)
+        except ValueError:
+            return "Tabela invalida.", 400
 
     conn = conectar_postgres()
     cursor = conn.cursor()
@@ -583,22 +675,25 @@ def auditoria():
                            usuario=session['usuario'])
 
 @app.route('/sobre', methods=['GET'])
+@login_required
 def sobre():
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
     return render_template('sobre.html', usuario=session['usuario'])
 
 
 @app.route('/novo_user', methods=['GET', 'POST'])
+@admin_required
 def novo():
-    if 'usuario' not in session:
-        return redirect(url_for('login'))
-
-    elif request.method == 'POST':
+    if request.method == 'POST':
         nome = request.form.get('nome')
         usuario = request.form.get('user')
         senha = request.form.get('senha')
+
+        if not nome or not usuario or not senha:
+            return render_template(
+                'novo_user.html',
+                usuario=session['usuario'],
+                mensagem8='Preencha todos os campos.'
+            )
 
         conn = conectar_postgres()
         cursor = conn.cursor()
@@ -615,6 +710,7 @@ def novo():
     return render_template('novo_user.html', usuario=session['usuario'], mensagem8='Usuário cadastrado com sucesso')
 
 @app.route('/datas_disponiveis')
+@login_required
 def datas_disponiveis():
     conn = conectar_postgres()
     cursor = conn.cursor()
@@ -632,7 +728,7 @@ def datas_disponiveis():
     dados = cursor.fetchall()
     conn.close()
 
-    LIMITE = 20  # 10 CNI + 10 TE
+    LIMITE = LIMITE_POR_DOCUMENTO * 2
     eventos = []
 
     for dia, total in dados:
@@ -654,7 +750,11 @@ def datas_disponiveis():
     return jsonify(eventos)
 
 if __name__ == '__main__':
-    app.run(host='localhost', port=5000, debug=True)
+    app.run(
+        host=os.getenv('FLASK_HOST', '127.0.0.1'),
+        port=int(os.getenv('FLASK_PORT', '5000')),
+        debug=os.getenv('FLASK_DEBUG', 'false').lower() == 'true',
+    )
 
 
 

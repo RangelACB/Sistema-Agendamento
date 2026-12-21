@@ -29,3 +29,24 @@ Rangel Andrade Cunha Bertoldo
 Desenvolvedor responsável pela concepção, programação e implementação completa do sistema.
 Atuou em todas as etapas do projeto — desde a criação da interface até a integração com o banco de dados e geração dos relatórios.
 
+## Executando o projeto
+
+1. Crie o ambiente virtual:
+   ```bat
+   python -m venv .venv
+   .venv\Scripts\activate
+   ```
+2. Instale as dependências:
+   ```bat
+   python -m pip install -r requirements.txt
+   ```
+3. Copie `.env.example` para `.env` e configure banco, segredo da sessão e administradores.
+4. Execute:
+   ```bat
+   python agenda\app.py
+   ```
+5. Execute os testes:
+   ```bat
+   python -m unittest discover -s tests -v
+   ```
+

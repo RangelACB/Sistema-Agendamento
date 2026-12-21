@@ -2,8 +2,7 @@
 
 body{
     font-family: Inter, sans-serif;
-    background: linear-gradient(to right, #ffffff);
-    background-color: red;
+    background-color: #ffffff;
 
 }
 /*LOGO DE TODAS AS PAGINAS DO TAMPLETS*/ 
@@ -33,8 +32,8 @@ div.bb{
 }
 
 .direita-todos button{
-    color: width;
-    border: nome;
+    color: #ffffff;
+    border: none;
     border-radius: 5px;
     padding: 8px 15px;
     font-weight: bold;
@@ -48,7 +47,7 @@ div.bb{
 
 .info_user_todos{
     color: #e9b03d;
-    border: nome;
+    border: none;
     font-weight: bold;
     top: 4em;
     right: 3em;
@@ -326,6 +325,57 @@ p{
     .sobre-sistema h3 {
         font-size: 18px;
     }
+}
+
+@media (max-width: 900px) {
+    .login-container {
+        margin: 1em auto;
+        width: min(25em, calc(100% - 2em));
+        padding: 1.5em;
+    }
+
+    .container,
+    .container-consulta,
+    .container-novo_user,
+    .registros {
+        width: calc(100% - 2em);
+        margin: 1em auto;
+        box-sizing: border-box;
+    }
+
+    .container {
+        flex-direction: column;
+    }
+
+    .principal,
+    .direita-todos,
+    .bb {
+        flex-wrap: wrap;
+    }
+
+    .principal button,
+    .direita-todos button {
+        margin: 0.25em;
+    }
+
+    .info_user,
+    .info_user_todos {
+        position: static;
+        display: inline-block;
+        margin: 0.25em;
+    }
+
+    input#nome,
+    input.inplogin {
+        width: calc(100% - 2em);
+        box-sizing: border-box;
+    }
+
+    table {
+        display: block;
+        overflow-x: auto;
+    }
+}
 
 
 .relatorio{
