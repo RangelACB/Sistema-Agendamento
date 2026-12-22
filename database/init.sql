@@ -49,3 +49,25 @@ CREATE INDEX IF NOT EXISTS idx_te_data ON te (dataagendamento);
 CREATE INDEX IF NOT EXISTS idx_te_cpf ON te (cpf);
 CREATE INDEX IF NOT EXISTS idx_te_nome ON te (nome);
 CREATE INDEX IF NOT EXISTS idx_auditoria_data ON auditoria (data_hora DESC);
+
+CREATE TABLE IF NOT EXISTS fechamentos_mensais (
+    id SERIAL PRIMARY KEY,
+    ano INTEGER NOT NULL,
+    mes INTEGER NOT NULL,
+    total_agendamentos INTEGER NOT NULL DEFAULT 0,
+    total_cni INTEGER NOT NULL DEFAULT 0,
+    total_te INTEGER NOT NULL DEFAULT 0,
+    caminho_pdf TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'gerado',
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (ano, mes),
+    CONSTRAINT fechamentos_mes_valido CHECK (mes BETWEEN 1 AND 12)
+);
+
+CREATE TABLE IF NOT EXISTS feriados (
+    id SERIAL PRIMARY KEY,
+    data_feriado DATE UNIQUE NOT NULL,
+    nome VARCHAR(200) NOT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

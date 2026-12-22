@@ -8,8 +8,9 @@
 </head>
 <body>
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
-    <header>
+    <header class="site-header">
         <img src="../static/midias/logo2.png" alt="Prefeitura de Morpará" class="logo">
+        <a class="btn btn-secondary" href="{{ url_for('agendar') }}">Área pública</a>
     </header>
     <main id="conteudo-principal" class="login-container">
         <form id="login" method="POST" aria-label="Formulário de acesso">
@@ -23,7 +24,7 @@
 
         </form>
          {% if mensagem7 %}
-            <p class="msg2" id="mensagem7" role="alert" style="color: #b00020; text-align:center;">{{ mensagem7 }}</p>
+            <p class="msg2 status-error" id="mensagem7" role="alert">{{ mensagem7 }}</p>
             {% endif%}   
     </main>
     <script src="../static/js/primeiro.js"></script>

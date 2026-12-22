@@ -9,15 +9,15 @@
 <body>
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <main id="conteudo-principal">
-    <div class="bb">
+    <header class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
-    <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
-    </div>
+    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+    </header>
 
     </div>
                     
@@ -55,12 +55,12 @@
 
             {% if mensagem5 %}
             <script src="..//static/js/primeiro.js"></script>
-            <span class=msg2 id="mensagem5" style="color: green; text-align:center;">{{ mensagem5 }}</span>
+            <span class="msg2 status-success" id="mensagem5">{{ mensagem5 }}</span>
             {% endif %}
 
             {% if mensagem6 %}
             <script src="..//static/js/primeiro.js"></script>
-            <span class=msg2 id="mensagem6" style="color: red; text-align:center;">{{ mensagem6 }}</span>
+            <span class="msg2 status-error" id="mensagem6">{{ mensagem6 }}</span>
             {% endif %}
         </form>
         <table aria-label="Agendamentos encontrados">
@@ -79,18 +79,18 @@
             <tbody>
                 {% for r in registros %}
             <tr>
-                <td>{{ loop.index }}</td>
-                <td>{{ r[2].upper() }}</td>
-                <td>{{ r[3] }}</td>
-                <td>{{ r[4] }}</td>
-                <td>{{ r[5] }}</td>
-                <td>{{ r[6].upper() }}</td>
+                <td data-label="#">{{ loop.index }}</td>
+                <td data-label="Nome">{{ r[2].upper() }}</td>
+                <td data-label="Número">{{ r[3] }}</td>
+                <td data-label="Data">{{ r[4] }}</td>
+                <td data-label="CPF">{{ r[5] }}</td>
+                <td data-label="Localidade">{{ r[6].upper() }}</td>
 
-                <td>
-                <a href="/editar/{{ tabela }}/{{ r[0] }}"><button type="button">✏️ Editar</button></a>
-                <form action="/excluir/{{ tabela }}/{{ r[0] }}" method="post" style="display:inline;">
+                <td data-label="Ações" class="table-actions">
+                <a class="btn btn-secondary" href="/editar/{{ tabela }}/{{ r[0] }}">Editar</a>
+                <form class="confirm-delete" action="/excluir/{{ tabela }}/{{ r[0] }}" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" onclick="return confirm('Deseja excluir este registro?')">🗑️ Excluir</button>
+                    <button class="btn-danger" type="submit">Excluir</button>
                 </form>
                 </td>
             </tr>
@@ -99,7 +99,7 @@
                 {% endif %}
 
                 {% if not registros %}
-                <p style="text-align:center; color:#4c1800;"><b>Nenhum agendamento encontrado</b></p>
+                <p class="status-empty"><b>Nenhum agendamento encontrado</b></p>
                 {% endif %}
         </table>
     </div>

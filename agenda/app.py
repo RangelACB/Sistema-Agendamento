@@ -7,7 +7,9 @@ from flask_wtf.csrf import CSRFProtect
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 import logging
-from datetime import datetime, date
+import calendar
+from pathlib import Path
+from datetime import datetime, date, timedelta
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 import io
@@ -77,6 +79,290 @@ def validar_tabela(tabela):
     return tabela
 
 
+FERIADOS_FIXOS_BRASIL = {
+    (1, 1): "Confraternização Universal",
+    (4, 21): "Tiradentes",
+    (5, 1): "Dia do Trabalhador",
+    (9, 7): "Independência do Brasil",
+    (10, 12): "Nossa Senhora Aparecida",
+    (11, 2): "Finados",
+    (11, 15): "Proclamação da República",
+    (12, 25): "Natal",
+    (7, 2): "Independência da Bahia",
+}
+
+
+def periodo_bloqueado(data_agendamento):
+    mes_dia = (data_agendamento.month, data_agendamento.day)
+    if (6, 20) <= mes_dia <= (7, 7):
+        return "recesso de fim de junho/início de julho"
+    if mes_dia >= (12, 20) or mes_dia <= (1, 7):
+        return "recesso de fim de dezembro/início de janeiro"
+    return None
+
+
+def feriado_da_data(data_agendamento):
+    if data_agendamento.weekday() >= 5:
+        return "fim de semana"
+
+    nome_fixo = FERIADOS_FIXOS_BRASIL.get((data_agendamento.month, data_agendamento.day))
+    if nome_fixo:
+        return nome_fixo
+
+    periodo = periodo_bloqueado(data_agendamento)
+    if periodo:
+        return periodo
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT nome
+        FROM feriados
+        WHERE data_feriado = %s
+        LIMIT 1
+    """, (data_agendamento,))
+    registro = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    return registro[0] if registro else None
+
+
+def validar_data_agendamento(data_agendamento):
+    if data_agendamento < date.today():
+        return "Não é permitido agendar em data passada."
+
+    feriado = feriado_da_data(data_agendamento)
+    if feriado:
+        return f"Não é permitido agendar em {feriado}. Escolha um dia útil."
+
+    return None
+
+
+@app.route('/datas-indisponiveis')
+def datas_indisponiveis():
+    inicio = date.today()
+    fim = inicio + timedelta(days=365)
+    datas = []
+    data_atual = inicio
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT data_feriado, nome
+        FROM feriados
+        WHERE data_feriado BETWEEN %s AND %s
+    """, (inicio, fim))
+    feriados_customizados = {
+        data_feriado: nome
+        for data_feriado, nome in cursor.fetchall()
+    }
+    cursor.close()
+    conn.close()
+
+    while data_atual <= fim:
+        feriado = None
+        periodo = periodo_bloqueado(data_atual)
+        if periodo:
+            feriado = periodo
+        elif data_atual.weekday() >= 5:
+            feriado = "fim de semana"
+        else:
+            feriado = FERIADOS_FIXOS_BRASIL.get(
+                (data_atual.month, data_atual.day)
+            ) or feriados_customizados.get(data_atual)
+
+        if feriado:
+            datas.append({
+                "data": data_atual.isoformat(),
+                "motivo": feriado,
+            })
+        data_atual += timedelta(days=1)
+
+    return jsonify(datas=datas)
+
+
+def gerar_relatorio_mensal_pdf(ano, mes, registros):
+    pasta = Path(os.getenv('REPORT_OUTPUT_DIR', 'agenda/relatorios'))
+    pasta.mkdir(parents=True, exist_ok=True)
+    caminho = pasta / f"fechamento-{ano:04d}-{mes:02d}.pdf"
+
+    pdf = canvas.Canvas(str(caminho), pagesize=A4)
+    largura, altura = A4
+    y = altura - 50
+
+    pdf.setTitle(f"Fechamento mensal {mes:02d}/{ano:04d}")
+    pdf.setFont("Helvetica-Bold", 16)
+    pdf.drawCentredString(largura / 2, y, f"Relatório Mensal de Agendamentos")
+    y -= 25
+    pdf.setFont("Helvetica-Bold", 12)
+    pdf.drawCentredString(largura / 2, y, f"Período: {mes:02d}/{ano:04d}")
+    y -= 35
+
+    pdf.setFont("Helvetica", 10)
+    pdf.drawString(40, y, f"Total CNI: {sum(1 for r in registros if r['tabela'] == 'cni')}")
+    pdf.drawRightString(largura - 40, y, f"Total TE: {sum(1 for r in registros if r['tabela'] == 'te')}")
+    y -= 20
+    pdf.drawString(40, y, f"Total geral: {len(registros)} agendamento(s)")
+    y -= 30
+
+    for tabela in ('cni', 'te'):
+        itens = [r for r in registros if r['tabela'] == tabela]
+        if not itens:
+            continue
+
+        if y < 100:
+            pdf.showPage()
+            y = altura - 50
+
+        pdf.setFont("Helvetica-Bold", 12)
+        pdf.drawString(40, y, f"Documento: {tabela.upper()} ({len(itens)} registros)")
+        y -= 24
+
+        datas = sorted(set(str(r['data']) for r in itens), key=lambda valor: (
+            datetime.strptime(valor, '%d/%m/%Y') if '/' in valor
+            else datetime.max
+        ))
+
+        for data_registro in datas:
+            itens_do_dia = [r for r in itens if str(r['data']) == data_registro]
+            if y < 100:
+                pdf.showPage()
+                y = altura - 50
+
+            pdf.setFont("Helvetica-Bold", 11)
+            pdf.setFillColorRGB(0.72, 0.42, 0.12)
+            pdf.drawString(40, y, f"Dia {data_registro} - {len(itens_do_dia)} agendamento(s)")
+            pdf.setFillColorRGB(0, 0, 0)
+            y -= 16
+
+            pdf.setFont("Helvetica-Bold", 9)
+            pdf.drawString(40, y, "Nome")
+            pdf.drawString(250, y, "CPF")
+            pdf.drawString(360, y, "Data")
+            pdf.drawString(455, y, "Localidade")
+            y -= 12
+            pdf.line(40, y, largura - 40, y)
+            y -= 14
+
+            pdf.setFont("Helvetica", 8)
+            for registro in itens_do_dia:
+                if y < 60:
+                    pdf.showPage()
+                    y = altura - 50
+
+                nome = str(registro['nome'])[:38]
+                cpf = str(registro['cpf'] or '')
+                pdf.drawString(40, y, nome)
+                pdf.drawString(250, y, cpf)
+                pdf.drawString(360, y, registro['data'])
+                pdf.drawString(455, y, str(registro['localidade'])[:18])
+                y -= 14
+
+            y -= 18
+
+        y -= 10
+
+    pdf.save()
+    if not caminho.is_file() or caminho.stat().st_size == 0:
+        raise RuntimeError("O relatório mensal não foi criado corretamente.")
+    return str(caminho.resolve())
+
+
+def fechar_mes(ano, mes):
+    if mes < 1 or mes > 12:
+        raise ValueError("Mês inválido.")
+
+    ultimo_dia = calendar.monthrange(ano, mes)[1]
+    inicio = date(ano, mes, 1)
+    fim = date(ano, mes, ultimo_dia)
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, caminho_pdf
+        FROM fechamentos_mensais
+        WHERE ano = %s AND mes = %s
+    """, (ano, mes))
+    existente = cursor.fetchone()
+
+    if existente:
+        caminho_existente = existente[1]
+        if caminho_existente and Path(caminho_existente).is_file():
+            cursor.close()
+            conn.close()
+            return {
+                'ano': ano,
+                'mes': mes,
+                'total': 0,
+                'caminho': caminho_existente,
+                'fechamento_id': existente[0],
+                'ja_existia': True,
+            }
+
+    registros = []
+    for tabela in ('cni', 'te'):
+        cursor.execute(f"""
+            SELECT id, documento, nome, cpf, numero, dataagendamento, localidade
+            FROM {tabela}
+            WHERE dataagendamento >= %s AND dataagendamento <= %s
+            ORDER BY dataagendamento, id
+        """, (inicio, fim))
+        for linha in cursor.fetchall():
+            registros.append({
+                'tabela': tabela,
+                'id': linha[0],
+                'documento': linha[1],
+                'nome': linha[2],
+                'cpf': linha[3],
+                'numero': linha[4],
+                'data': linha[5].strftime('%d/%m/%Y') if isinstance(linha[5], (date, datetime)) else str(linha[5]),
+                'localidade': linha[6],
+            })
+
+    caminho_pdf = gerar_relatorio_mensal_pdf(ano, mes, registros)
+
+    cursor.execute("""
+        INSERT INTO fechamentos_mensais
+            (ano, mes, total_agendamentos, total_cni, total_te, caminho_pdf, status)
+        VALUES (%s, %s, %s, %s, %s, %s, 'gerado')
+        ON CONFLICT (ano, mes) DO UPDATE
+        SET total_agendamentos = EXCLUDED.total_agendamentos,
+            total_cni = EXCLUDED.total_cni,
+            total_te = EXCLUDED.total_te,
+            caminho_pdf = EXCLUDED.caminho_pdf,
+            status = 'gerado',
+            atualizado_em = CURRENT_TIMESTAMP
+        RETURNING id
+    """, (
+        ano,
+        mes,
+        len(registros),
+        sum(1 for r in registros if r['tabela'] == 'cni'),
+        sum(1 for r in registros if r['tabela'] == 'te'),
+        caminho_pdf,
+    ))
+    fechamento_id = cursor.fetchone()[0]
+
+    for tabela in ('cni', 'te'):
+        cursor.execute(f"""
+            DELETE FROM {tabela}
+            WHERE dataagendamento >= %s AND dataagendamento <= %s
+        """, (inicio, fim))
+
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    return {
+        'ano': ano,
+        'mes': mes,
+        'total': len(registros),
+        'caminho': caminho_pdf,
+        'fechamento_id': fechamento_id,
+        'ja_existia': False,
+    }
+
+
 @app.after_request
 def adicionar_cabecalhos_seguranca(response):
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
@@ -121,6 +407,48 @@ def health():
     except Exception:
         app.logger.exception('Falha de saúde do banco')
         return jsonify(status='error'), 503
+
+
+@app.route('/fechamento-mensal', methods=['GET', 'POST'])
+@admin_required
+@limiter.limit(os.getenv('CLOSING_RATE_LIMIT', '5 per hour'))
+def fechamento_mensal():
+    resultado = None
+    erro = None
+
+    if request.method == 'POST':
+        try:
+            ano = int(request.form.get('ano', ''))
+            mes = int(request.form.get('mes', ''))
+            resultado = fechar_mes(ano, mes)
+        except (TypeError, ValueError) as exc:
+            erro = str(exc)
+        except Exception as exc:
+            app.logger.exception("Falha ao fechar o mês")
+            erro = "Não foi possível gerar o fechamento mensal."
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, ano, mes, total_agendamentos, total_cni, total_te,
+               caminho_pdf, status, criado_em
+        FROM fechamentos_mensais
+        ORDER BY ano DESC, mes DESC
+    """)
+    fechamentos = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    hoje = date.today()
+    return render_template(
+        'fechamento_mensal.html',
+        usuario=session['usuario'],
+        resultado=resultado,
+        erro=erro,
+        fechamentos=fechamentos,
+        ano_atual=hoje.year,
+        mes_atual=hoje.month,
+    )
 
 #Função de conexão com banco
 def conectar_postgres():
@@ -371,6 +699,12 @@ def alterar_meu_agendamento(tabela, id):
             conn.close()
             return "Não é permitido agendar em data passada.", 400
 
+        erro_data = validar_data_agendamento(nova_data)
+        if erro_data:
+            cursor.close()
+            conn.close()
+            return redirect(url_for('meus_agendamentos', mensagem=erro_data))
+
         cursor.execute(
             "SELECT pg_advisory_xact_lock(hashtext(%s))",
             (f"{tabela}:{nova_data.isoformat()}",),
@@ -475,6 +809,10 @@ def receber_dados():
         return "Data inválida.", 400
     if dataagendamento < date.today():
         return "Não é permitido agendar em datas passadas.", 400
+
+    erro_data = validar_data_agendamento(dataagendamento)
+    if erro_data:
+        return render_template('formulario.html', mensagem11=f"⛔ {erro_data}")
 
     cpf = ''.join(filter(str.isdigit, cpf))
    
@@ -850,6 +1188,16 @@ def atualizar():
     if dataagendamento < date.today():
         return "Não é permitido agendar em datas passadas.", 400
 
+    erro_data = validar_data_agendamento(dataagendamento)
+    if erro_data:
+        return render_template(
+            'atualizar.html',
+            mensagem=f"⛔ {erro_data}",
+            registro=(id, nome, numero, dataagendamento),
+            tabela=tabela,
+            usuario=session['usuario'],
+        )
+
     # Conexão com o banco
     conn = conectar_postgres()
     cursor = conn.cursor()
@@ -964,6 +1312,68 @@ def sobre():
     return render_template('sobre.html', usuario=session['usuario'])
 
 
+@app.route('/feriados', methods=['GET', 'POST'])
+@admin_required
+def feriados():
+    mensagem = None
+    erro = None
+
+    if request.method == 'POST':
+        data_str = request.form.get('data_feriado', '').strip()
+        nome = request.form.get('nome', '').strip()
+        try:
+            data_feriado = datetime.strptime(data_str, '%Y-%m-%d').date()
+        except ValueError:
+            erro = 'Informe uma data de feriado válida.'
+        else:
+            if not nome:
+                erro = 'Informe o nome do feriado.'
+            else:
+                conn = conectar_postgres()
+                cursor = conn.cursor()
+                cursor.execute("""
+                    INSERT INTO feriados (data_feriado, nome)
+                    VALUES (%s, %s)
+                    ON CONFLICT (data_feriado) DO UPDATE
+                    SET nome = EXCLUDED.nome
+                """, (data_feriado, nome))
+                conn.commit()
+                cursor.close()
+                conn.close()
+                mensagem = 'Feriado cadastrado com sucesso.'
+
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, data_feriado, nome
+        FROM feriados
+        ORDER BY data_feriado
+    """)
+    registros = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    return render_template(
+        'feriados.html',
+        usuario=session['usuario'],
+        registros=registros,
+        mensagem=mensagem,
+        erro=erro,
+    )
+
+
+@app.route('/feriados/excluir/<int:id>', methods=['POST'])
+@admin_required
+def excluir_feriado(id):
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM feriados WHERE id = %s", (id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+    return redirect(url_for('feriados'))
+
+
 @app.route('/novo_user', methods=['GET', 'POST'])
 @admin_required
 def novo():
@@ -1034,6 +1444,30 @@ def datas_disponiveis():
     return jsonify(eventos)
 
 if __name__ == '__main__':
+    def fechamento_programado():
+        hoje = date.today()
+        try:
+            fechar_mes(hoje.year, hoje.month)
+            app.logger.info("Fechamento mensal concluído.")
+        except Exception:
+            app.logger.exception("Falha no fechamento mensal automático.")
+
+    try:
+        from apscheduler.schedulers.background import BackgroundScheduler
+        from apscheduler.triggers.cron import CronTrigger
+
+        scheduler = BackgroundScheduler(timezone=os.getenv('TIMEZONE', 'America/Bahia'))
+        scheduler.add_job(
+            fechamento_programado,
+            trigger=CronTrigger(day='last', hour=23, minute=55),
+            id='fechamento-mensal',
+            replace_existing=True,
+            max_instances=1,
+        )
+        scheduler.start()
+    except Exception:
+        app.logger.exception("Não foi possível iniciar o agendador mensal.")
+
     if os.getenv('FLASK_DEBUG', 'false').lower() == 'true':
         app.run(
             host=os.getenv('FLASK_HOST', '127.0.0.1'),

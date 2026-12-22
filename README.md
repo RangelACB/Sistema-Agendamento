@@ -61,3 +61,12 @@ Atuou em todas as etapas do projeto — desde a criação da interface até a in
 4. O sistema ficará disponível em `http://localhost:5000`.
 5. Use HTTPS por meio de um proxy reverso ou plataforma de hospedagem.
 
+## Acesso por outros computadores na mesma rede
+
+1. Inicie o servidor neste computador.
+2. Descubra o IPv4 local com `ipconfig` (por exemplo, `192.168.1.22`).
+3. Nos outros computadores da mesma rede, abra `http://IP-DO-SERVIDOR:5000`.
+4. O firewall precisa permitir a porta TCP 5000 apenas na rede privada/local.
+
+Não exponha diretamente esta porta à internet. Para acesso externo, publique atrás de HTTPS e configure um proxy ou plataforma de hospedagem.
+

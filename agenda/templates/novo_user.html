@@ -9,15 +9,15 @@
 <body>
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <main id="conteudo-principal">
-    <div class="bb">
+    <header class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
-    <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
-    </div>
+    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+    </header>
 
     </div>
 
@@ -38,7 +38,7 @@
 
                 {% if mensagem8 %}
                 <script src="..//static/js/primeiro.js"></script>
-                <p class="msg2" id="mensagem8" role="status" style="color: #246b2b; text-align:center;">{{ mensagem8 }}</p>
+                <p class="msg2 status-success" id="mensagem8" role="status">{{ mensagem8 }}</p>
                 {% endif%} 
                
             </form>

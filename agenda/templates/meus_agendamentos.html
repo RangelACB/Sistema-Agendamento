@@ -9,21 +9,21 @@
 <body>
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <main id="conteudo-principal">
-        <div class="bb">
+        <header class="bb">
             <a href="{{ url_for('agendar') }}">
                 <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
             </a>
             <div class="direita-todos">
-                <a href="{{ url_for('agendar') }}"><button type="button">NOVO AGENDAMENTO</button></a>
-                <a href="{{ url_for('login') }}"><button type="button">ACESSO ADMINISTRATIVO</button></a>
-            </div>
+                <a class="btn" href="{{ url_for('agendar') }}">NOVO AGENDAMENTO</a>
+                <a class="btn btn-secondary" href="{{ url_for('login') }}">ACESSO ADMINISTRATIVO</a>
+            </header>
         </div>
 
         <div class="container-consulta">
             <h1>MEUS AGENDAMENTOS</h1>
 
             {% if mensagem %}
-            <p role="status" aria-live="polite" style="color:#246b2b;"><strong>{{ mensagem }}</strong></p>
+            <p class="status-success" role="status" aria-live="polite"><strong>{{ mensagem }}</strong></p>
             {% endif %}
 
             <form method="POST" action="{{ url_for('meus_agendamentos') }}">
@@ -34,11 +34,11 @@
             </form>
 
             {% if erro %}
-            <p role="alert" style="color:#b00020;"><strong>{{ erro }}</strong></p>
+            <p class="status-error" role="alert"><strong>{{ erro }}</strong></p>
             {% endif %}
 
             {% if cpf and not registros %}
-            <p>Nenhum agendamento encontrado para este CPF.</p>
+            <p class="status-empty">Nenhum agendamento encontrado para este CPF.</p>
             {% endif %}
 
             {% if registros %}
@@ -57,18 +57,16 @@
                 <tbody>
                     {% for registro in registros %}
                     <tr>
-                        <td>{{ registro.tabela | upper }}</td>
-                        <td>{{ registro.nome }}</td>
-                        <td>{{ registro.numero }}</td>
-                        <td>{{ registro.data }}</td>
-                        <td>{{ registro.localidade | upper }}</td>
-                        <td>
-                            <a href="{{ url_for('alterar_meu_agendamento', tabela=registro.tabela, id=registro.id) }}">
-                                <button type="button">Alterar data</button>
-                            </a>
-                            <form action="{{ url_for('excluir_meu_agendamento', tabela=registro.tabela, id=registro.id) }}" method="POST" style="display:inline;">
+                        <td data-label="Documento">{{ registro.tabela | upper }}</td>
+                        <td data-label="Nome">{{ registro.nome }}</td>
+                        <td data-label="Telefone">{{ registro.numero }}</td>
+                        <td data-label="Data">{{ registro.data }}</td>
+                        <td data-label="Localidade">{{ registro.localidade | upper }}</td>
+                        <td data-label="Ações" class="table-actions">
+                            <a class="btn btn-secondary" href="{{ url_for('alterar_meu_agendamento', tabela=registro.tabela, id=registro.id) }}">Alterar data</a>
+                            <form class="confirm-delete" action="{{ url_for('excluir_meu_agendamento', tabela=registro.tabela, id=registro.id) }}" method="POST">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" onclick="return confirm('Deseja excluir este agendamento?')">Excluir</button>
+                                <button class="btn-danger" type="submit">Excluir</button>
                             </form>
                         </td>
                     </tr>

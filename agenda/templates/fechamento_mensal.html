@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Fechamento Mensal</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <header class="bb">
+        <a href="{{ url_for('index') }}">
+            <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
+        </a>
+        <div class="direita-todos">
+            <span class="info_user_todos">USUÁRIO: {{ usuario | upper }}</span>
+            <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+            <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+        </div>
+    </header>
+
+    <main id="conteudo-principal" class="container-consulta">
+        <h1>FECHAMENTO MENSAL</h1>
+
+        {% if erro %}
+        <p class="status-error" role="alert"><strong>{{ erro }}</strong></p>
+        {% endif %}
+
+        {% if resultado %}
+        <p class="status-success" role="status" aria-live="polite">
+            <strong>
+                Fechamento de {{ "%02d"|format(resultado.mes) }}/{{ resultado.ano }} concluído:
+                {{ resultado.total }} agendamento(s).
+            </strong>
+            <br>
+            PDF salvo em: {{ resultado.caminho }}
+        </p>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('fechamento_mensal') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-grid">
+                <div>
+                    <label for="mes">Mês:</label>
+                    <select id="mes" name="mes" required>
+                        {% for numero in range(1, 13) %}
+                        <option value="{{ numero }}" {% if numero == mes_atual %}selected{% endif %}>
+                            {{ "%02d"|format(numero) }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="ano">Ano:</label>
+                    <input id="ano" name="ano" type="number" min="2000" max="2100" value="{{ ano_atual }}" required>
+                </div>
+            </div>
+            <button class="btn-danger" type="submit">GERAR PDF E EXCLUIR AGENDAMENTOS DO MÊS</button>
+        </form>
+
+        <h2>Fechamentos realizados</h2>
+        {% if fechamentos %}
+        <table aria-label="Fechamentos mensais realizados">
+            <thead>
+                <tr>
+                    <th scope="col">Período</th>
+                    <th scope="col">Total</th>
+                    <th scope="col">CNI</th>
+                    <th scope="col">TE</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Arquivo</th>
+                    <th scope="col">Data</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for fechamento in fechamentos %}
+                <tr>
+                    <td data-label="Período">{{ "%02d"|format(fechamento[2]) }}/{{ fechamento[1] }}</td>
+                    <td data-label="Total">{{ fechamento[3] }}</td>
+                    <td data-label="CNI">{{ fechamento[4] }}</td>
+                    <td data-label="TE">{{ fechamento[5] }}</td>
+                    <td data-label="Status">{{ fechamento[7] }}</td>
+                    <td data-label="Arquivo">{{ fechamento[6] }}</td>
+                    <td data-label="Data">{{ fechamento[8].strftime('%d/%m/%Y %H:%M') }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="status-empty">Nenhum fechamento mensal realizado.</p>
+        {% endif %}
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
+</body>
+</html>

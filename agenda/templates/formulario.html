@@ -9,24 +9,24 @@
 <body>
    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
    <main id="conteudo-principal">
-   <div class="bb">
+   <header class="bb">
     {% if usuario %}
     <a href="{{ url_for('index') }}">
     <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
-    <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
+    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
     </div>
     {% else %}
     <a href="{{ url_for('agendar') }}">
     <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
-    <a href="{{ url_for('meus_agendamentos') }}"><button type="button">MEUS AGENDAMENTOS</button></a>
-    <a href="{{ url_for('login') }}"><button type="button">ACESSO ADMINISTRATIVO</button></a>
-    </div>
+    <a class="btn" href="{{ url_for('meus_agendamentos') }}">MEUS AGENDAMENTOS</a>
+    <a class="btn btn-secondary" href="{{ url_for('login') }}">ACESSO ADMINISTRATIVO</a>
+    </header>
     {% endif %}
     </div>
     
@@ -34,8 +34,13 @@
     <div class = "container">
         <div class="coluna formulario">
             <h1>AGENDAMENTO</h1>
+            <div class="progress-bar" aria-label="Etapas do agendamento">
+                <span class="progress-step is-active" title="Documento e localidade"></span>
+                <span class="progress-step" title="Dados pessoais"></span>
+                <span class="progress-step" title="Confirmação"></span>
+            </div>
                {% if mensagem11 %}
-        <p class="msg2" id="mensagem11" style="color: green; text-align:left;">{{ mensagem11 }}</p>
+        <p class="msg2 status-error" id="mensagem11">{{ mensagem11 }}</p>
         {% endif %}
 
 
@@ -68,15 +73,15 @@
             <label class="desc" for="cpf">CPF:</label><br>
                 <input class="espc" type="text" id="cpf" name="cpf" placeholder="000.000.000-00" required>
                 {% if mensagem3 %}
-                    <span id="mensagem3" style="color: red; text-align:center;">{{ mensagem3 }}</span>
+                    <span class="field-error" id="mensagem3">{{ mensagem3 }}</span>
                 {% endif %}
 
                 {% if mensagem4 %}
-                    <span id="mensagem4" style="color: red; text-align:center;">{{ mensagem4 }}</span>
+                    <span class="field-error" id="mensagem4">{{ mensagem4 }}</span>
                 {% endif %}
 
                 {% if mensagem10 %}
-                    <span id="mensagem10" style="color: red; text-align:center;">{{ mensagem10 }}</span>
+                    <span class="field-error" id="mensagem10">{{ mensagem10 }}</span>
                 {% endif %}
                 <br>
 
@@ -91,13 +96,13 @@
             <button type="submit">FINALIZAR CADASTRO</button>
 
         {% if mensagem %}
-        <p class="msg2" id="mensagem" role="status" aria-live="polite" style="color: #246b2b; text-align:left;">{{ mensagem }}</p>
+        <p class="msg2 status-success" id="mensagem" role="status" aria-live="polite">{{ mensagem }}</p>
         {% endif %}
 
         </form>
         </div>
             <div class="coluna imagem">
-            <img id="imagemDocumento" src="" alt="Prévia do documento" style="display:none;">
+            <img id="imagemDocumento" src="" alt="Prévia do documento" hidden>
         </div>
     </div>
    </main>

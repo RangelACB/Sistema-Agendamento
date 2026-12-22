@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Feriados</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <header class="bb">
+        <a href="{{ url_for('index') }}">
+            <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
+        </a>
+        <div class="direita-todos">
+            <span class="info_user_todos">USUÁRIO: {{ usuario | upper }}</span>
+            <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+        </div>
+    </header>
+
+    <main id="conteudo-principal" class="container-consulta">
+        <h1>FERIADOS</h1>
+
+        {% if mensagem %}
+        <p class="status-success" role="status" aria-live="polite">{{ mensagem }}</p>
+        {% endif %}
+        {% if erro %}
+        <p class="status-error" role="alert">{{ erro }}</p>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('feriados') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-grid">
+                <div>
+                    <label for="data_feriado">Data do feriado:</label>
+                    <input type="date" id="data_feriado" name="data_feriado" required>
+                </div>
+                <div>
+                    <label for="nome">Nome do feriado:</label>
+                    <input type="text" id="nome" name="nome" maxlength="200" required>
+                </div>
+            </div>
+            <button type="submit">CADASTRAR FERIADO</button>
+        </form>
+
+        {% if registros %}
+        <table aria-label="Feriados cadastrados">
+            <thead>
+                <tr>
+                    <th scope="col">Data</th>
+                    <th scope="col">Nome</th>
+                    <th scope="col">Ação</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for registro in registros %}
+                <tr>
+                    <td data-label="Data">{{ registro[1].strftime('%d/%m/%Y') }}</td>
+                    <td data-label="Nome">{{ registro[2] }}</td>
+                    <td data-label="Ação" class="table-actions">
+                        <form class="confirm-delete" method="POST" action="{{ url_for('excluir_feriado', id=registro[0]) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-danger" type="submit">Excluir</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="status-empty">Nenhum feriado municipal ou estadual cadastrado.</p>
+        {% endif %}
+    </main>
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
+</body>
+</html>

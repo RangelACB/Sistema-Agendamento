@@ -9,22 +9,20 @@
 <body>
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <main id="conteudo-principal">
-    <div class="bb">
+    <header class="bb">
     <a href="{{ url_for('index') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a href="{{ url_for('index') }}"><button type="button">VOLTAR</button></a>
-    <a href="{{ url_for('logout') }}"><button type="button">SAIR</button></a>
+    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
     </div>
-    </main>
-    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
-
-    </div>
+    </header>
      
  <div class="sobre-sistema">
-    <h3>Relatório Técnico – Sistema de Agendamento Web</h3>
+    <h1>Sobre o Sistema de Agendamento</h1>
+    <h2>Relatório Técnico – Sistema de Agendamento Web</h2>
     <p>
         O <strong>Sistema de Agendamento Web</strong> foi desenvolvido com o objetivo de otimizar e organizar o processo de marcação de atendimentos, como emissão de <strong>CNI</strong> e <strong>Título de Eleitor</strong>, de forma simples, rápida e totalmente online.
     </p>
@@ -32,36 +30,38 @@
         Ele permite que o usuário faça login com segurança, realize novos agendamentos, consulte, atualize e exclua registros, gere relatórios em <strong>PDF</strong> com os agendamentos filtrados por data, por nome e acesse informações diretamente pelo navegador, sem necessidade de instalação local.
     </p>
 
-    <h3>Linguagens e Tecnologias Utilizadas</h3>
+    <h2>Linguagens e Tecnologias Utilizadas</h2>
     <p><strong>Backend:</strong> Python (Flask Framework) – responsável por processar requisições, lidar com formulários, validações e conexão com o banco de dados.</p>
     <p><strong>Banco de Dados:</strong> PostgreSQL – sistema de gerenciamento de banco de dados relacional usado para armazenar os agendamentos e informações dos usuários.</p>
     <p><strong>Frontend:</strong> HTML5, CSS3 e JavaScript – linguagens utilizadas para criar a interface visual do sistema, com design responsivo e scripts interativos.</p>
     <p><strong>Relatórios:</strong> ReportLab (Python) – biblioteca usada para gerar relatórios em formato PDF com personalização e exportação de dados.</p>
 
-    <h3>Principais Funcionalidades</h3>
+    <h2>Principais Funcionalidades</h2>
     <p>• Autenticação de usuários (login e sessão segura).<br>
        • Cadastro e edição de agendamentos com validação automática de CPF.<br>
        • Consulta dinâmica de registros com filtros de data e nome.<br>
        • Exportação para PDF de forma organizada, formatada e separadas por localidade.<br>
     </p>
 
-    <h3>Objetivo do Projeto</h3>
+    <h2>Objetivo do Projeto</h2>
     <p>
         Fornecer uma ferramenta prática para controle e gerenciamento de agendamentos, visando reduzir filas e tempo de espera, facilitar a gestão de atendimentos e centralizar informações em um sistema digital seguro e intuitivo.
     </p>
 
-    <h3>Autor</h3>
+    <h2>Autor</h2>
     <p>
         <strong>Rangel Andrade Cunha Bertoldo</strong><br>
         Desenvolvedor responsável pela concepção, programação e implementação completa do sistema.<br>
         Atuou em todas as etapas do projeto — desde a criação da interface até a integração com o banco de dados e geração dos relatórios.
     </p>
 
-    <h3>Versão Atual</h3>
+    <h2>Versão Atual</h2>
     <p><strong>Versão:</strong> 1.0<br>
        <strong>Ano:</strong> 2025
     </p>
 </div>
+</main>
+<script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 
 </body>
 </html>
