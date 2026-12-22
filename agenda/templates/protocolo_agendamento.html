@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f6f8">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Protocolo de agendamento | Prefeitura de Morpará</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <header class="site-header protocol-actions">
+        <a href="{{ url_for('inicio') }}" aria-label="Página inicial do agendamento">
+            <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Prefeitura de Morpará" class="logo">
+        </a>
+        <nav class="direita-todos" aria-label="Ações do protocolo">
+            <button class="btn" type="button" data-print>Imprimir / Salvar em PDF</button>
+            <a class="btn btn-secondary" href="{{ url_for('agendar') }}">Novo agendamento</a>
+        </nav>
+    </header>
+    <main id="conteudo-principal" class="protocol-page">
+        <article class="protocol-card" aria-labelledby="protocol-title">
+            <img class="protocol-logo" src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará">
+            <p class="eyebrow">Prefeitura Municipal de Morpará</p>
+            <h1 id="protocol-title">Comprovante de agendamento</h1>
+            <p class="protocol-status" role="status">Agendamento confirmado</p>
+            <dl class="protocol-details">
+                <div>
+                    <dt>Número do protocolo</dt>
+                    <dd>{{ protocolo.numero }}</dd>
+                </div>
+                <div>
+                    <dt>Nome</dt>
+                    <dd>{{ protocolo.nome }}</dd>
+                </div>
+                <div>
+                    <dt>Atendimento</dt>
+                    <dd>{{ protocolo.documento }}</dd>
+                </div>
+                <div>
+                    <dt>Data do agendamento</dt>
+                    <dd>{{ protocolo.data }}</dd>
+                </div>
+                <div>
+                    <dt>Localidade</dt>
+                    <dd>{{ protocolo.localidade }}</dd>
+                </div>
+            </dl>
+            <section class="protocol-access" aria-labelledby="email-code-title">
+                <h2 id="email-code-title">Acesso futuro ao agendamento</h2>
+                <p>Para consultar, alterar ou excluir este agendamento, informe o CPF e o e-mail cadastrados. Um código de verificação será enviado ao seu e-mail.</p>
+            </section>
+            <p class="protocol-note">Salve ou imprima este protocolo agora. Por segurança, ele não poderá ser exibido novamente nesta página.</p>
+            <p class="protocol-note">Este comprovante registra o agendamento, mas não substitui os documentos necessários para o atendimento.</p>
+        </article>
+        <div class="intro-actions protocol-actions">
+            <button class="btn" type="button" data-print>Imprimir / Salvar em PDF</button>
+            <a class="btn btn-secondary" href="{{ url_for('meus_agendamentos') }}">Meus agendamentos</a>
+        </div>
+    </main>
+    {% include "rodape.html" %}
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
+</body>
+</html>

@@ -16,13 +16,21 @@
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
     <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
-    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+    <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn" type="submit">SAIR</button>
+    </form>
     </header>
 
     </div>
                     
     <div class="container-consulta">
-        
+        {% if mensagem5 %}
+        <p class="flash-message flash-success" id="mensagem5" role="status" aria-live="polite">{{ mensagem5 }}</p>
+        {% endif %}
+        {% if mensagem6 %}
+        <p class="flash-message flash-success" id="mensagem6" role="status" aria-live="polite">{{ mensagem6 }}</p>
+        {% endif %}
         <h1>CONSULTAR AGENDAMENTOS</h1>
         <form id="consult" method="POST" action="/consultar">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -51,17 +59,8 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="tabela" value="{{ tabela }}">
             <input type="hidden" name="dataagendamento" value="{{ data_filtro }}">
-            <button class="relatorio" type="submit">📄 Baixar Relatório em PDF</button>
+            <button class="relatorio" type="submit">📄 Visualizar Relatório em Nova Aba</button>
 
-            {% if mensagem5 %}
-            <script src="..//static/js/primeiro.js"></script>
-            <span class="msg2 status-success" id="mensagem5">{{ mensagem5 }}</span>
-            {% endif %}
-
-            {% if mensagem6 %}
-            <script src="..//static/js/primeiro.js"></script>
-            <span class="msg2 status-error" id="mensagem6">{{ mensagem6 }}</span>
-            {% endif %}
         </form>
         <table aria-label="Agendamentos encontrados">
             <caption>Lista de agendamentos encontrados</caption>
@@ -104,6 +103,7 @@
         </table>
     </div>
     </main>
+    {% include "rodape.html" %}
     <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

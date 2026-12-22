@@ -15,12 +15,21 @@
         <div class="direita-todos">
             <span class="info_user_todos">USUÁRIO: {{ usuario | upper }}</span>
             <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
-            <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+            <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn" type="submit">SAIR</button>
+            </form>
         </div>
     </header>
 
     <main id="conteudo-principal" class="container-consulta">
         <h1>FECHAMENTO MENSAL</h1>
+
+        {% if not fechamento_habilitado %}
+        <p class="flash-message flash-error" role="status">
+            O fechamento e a exclusão automática estão desativados até a Prefeitura definir a política de retenção.
+        </p>
+        {% endif %}
 
         {% if erro %}
         <p class="status-error" role="alert"><strong>{{ erro }}</strong></p>
@@ -37,6 +46,7 @@
         </p>
         {% endif %}
 
+        {% if fechamento_habilitado %}
         <form method="POST" action="{{ url_for('fechamento_mensal') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-grid">
@@ -55,8 +65,9 @@
                     <input id="ano" name="ano" type="number" min="2000" max="2100" value="{{ ano_atual }}" required>
                 </div>
             </div>
-            <button class="btn-danger" type="submit">GERAR PDF E EXCLUIR AGENDAMENTOS DO MÊS</button>
+            <button class="btn-danger" type="submit">GERAR RELATÓRIO E FECHAR O MÊS</button>
         </form>
+        {% endif %}
 
         <h2>Fechamentos realizados</h2>
         {% if fechamentos %}
@@ -90,6 +101,7 @@
         <p class="status-empty">Nenhum fechamento mensal realizado.</p>
         {% endif %}
     </main>
+    {% include "rodape.html" %}
     <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

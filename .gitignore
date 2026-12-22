@@ -129,6 +129,7 @@ celerybeat.pid
 
 # Environments
 .env
+.env.admin
 .venv
 env/
 venv/
@@ -180,3 +181,6 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 agenda/BKP/agenda_2025-11-02_23-48.backup
+agenda/relatorios/
+backups/
+*.backup

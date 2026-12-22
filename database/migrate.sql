@@ -5,12 +5,22 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS criado_em TIMESTAMP NOT NULL DEFAU
 ALTER TABLE auditoria ADD COLUMN IF NOT EXISTS dados_anteriores JSONB;
 ALTER TABLE auditoria ADD COLUMN IF NOT EXISTS dados_novos JSONB;
 ALTER TABLE auditoria ADD COLUMN IF NOT EXISTS ip VARCHAR(45);
+ALTER TABLE cni ADD COLUMN IF NOT EXISTS email VARCHAR(254);
+ALTER TABLE te ADD COLUMN IF NOT EXISTS email VARCHAR(254);
 
 CREATE INDEX IF NOT EXISTS idx_cni_data ON cni (dataagendamento);
 CREATE INDEX IF NOT EXISTS idx_cni_cpf ON cni (cpf);
+CREATE INDEX IF NOT EXISTS idx_cni_email_normalized ON cni (lower(btrim(email)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cni_cpf_normalized_unique
+    ON cni ((regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g')))
+    WHERE regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') <> '';
 CREATE INDEX IF NOT EXISTS idx_cni_nome ON cni (nome);
 CREATE INDEX IF NOT EXISTS idx_te_data ON te (dataagendamento);
 CREATE INDEX IF NOT EXISTS idx_te_cpf ON te (cpf);
+CREATE INDEX IF NOT EXISTS idx_te_email_normalized ON te (lower(btrim(email)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_te_cpf_normalized_unique
+    ON te ((regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g')))
+    WHERE regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') <> '';
 CREATE INDEX IF NOT EXISTS idx_te_nome ON te (nome);
 CREATE INDEX IF NOT EXISTS idx_auditoria_data ON auditoria (data_hora DESC);
 

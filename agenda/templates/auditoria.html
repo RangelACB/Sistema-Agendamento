@@ -17,7 +17,10 @@
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
     <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
-    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+    <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn" type="submit">SAIR</button>
+    </form>
     </header>
 
     </div>
@@ -38,6 +41,10 @@
             <option value="inseriu">INSERIU</option>
             <option value="atualizou">ATUALIZOU</option>
             <option value="excluiu">EXCLUIU</option>
+            <option value="alterou_data">ALTEROU DATA</option>
+            <option value="excluiu_publicamente">EXCLUIU (PÚBLICO)</option>
+            <option value="emitiu_codigo_acesso">EMITIU CÓDIGO DE ACESSO</option>
+            <option value="criou_usuario">CRIOU USUÁRIO</option>
         </select>
 
         <button type="submit">FILTRAR</button>
@@ -46,11 +53,11 @@
         <table aria-label="Registros de auditoria" border="1" cellpadding="6" cellspacing="0">
             <thead>
         <tr>
-            <th scope="col">USUÁRIO</th>
+            <th scope="col">RESPONSÁVEL (USUÁRIO)</th>
             <th scope="col">AÇÃO</th>
             <th scope="col">DOCUMENTO</th>
             <th scope="col">ID</th>
-            <th scope="col">NOME</th>
+            <th scope="col">PESSOA AFETADA</th>
             <th scope="col">DATA/HORA</th>
         </tr>
             </thead>
@@ -58,10 +65,10 @@
         {% for r in registros %}
         <tr>
             <td>{{ r[0] | capitalize}}</td>
-            <td>{{ r[2] | capitalize}}</td>
+            <td>{{ r[2] | replace('_', ' ') | capitalize}}</td>
             <td>{{ r[1] |upper  }}</td>
             <td>{{ r[3] }}</td>
-            <td>{{ r[4] }}</td>
+            <td>{{ r[4] or '—' }}</td>
             <td>{{ r[5].strftime('%d/%m/%Y %H:%M:%S') }}</td>
         </tr>
         {% endfor %}
@@ -69,6 +76,7 @@
         </table>
     </div>
     </main>
+    {% include "rodape.html" %}
     <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

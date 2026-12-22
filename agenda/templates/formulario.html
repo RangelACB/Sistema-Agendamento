@@ -12,38 +12,45 @@
    <header class="bb">
     {% if usuario %}
     <a href="{{ url_for('index') }}">
-    <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo"></a>
+        <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
+    </a>
 
-    <div class="direita-todos">
-    <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
-    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
-    </div>
+    <nav class="direita-todos" aria-label="Navegação administrativa">
+        <span class="info_user_todos">USUÁRIO: {{ usuario | upper }}</span>
+        <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+        <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn" type="submit">SAIR</button>
+        </form>
+    </nav>
     {% else %}
     <a href="{{ url_for('agendar') }}">
-    <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo"></a>
+        <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
+    </a>
 
-    <div class="direita-todos">
-    <a class="btn" href="{{ url_for('meus_agendamentos') }}">MEUS AGENDAMENTOS</a>
-    <a class="btn btn-secondary" href="{{ url_for('login') }}">ACESSO ADMINISTRATIVO</a>
-    </header>
+    <nav class="direita-todos" aria-label="Navegação pública">
+        <a class="btn btn-secondary" href="{{ url_for('tutorial_publico') }}">Como agendar</a>
+        <a class="btn" href="{{ url_for('meus_agendamentos') }}">MEUS AGENDAMENTOS</a>
+        <a class="btn btn-secondary" href="{{ url_for('login') }}">ACESSO ADMINISTRATIVO</a>
+    </nav>
     {% endif %}
-    </div>
+    </header>
     
 
-    <div class = "container">
+    <div class="container">
         <div class="coluna formulario">
+            {% if mensagem %}
+            <p class="flash-message flash-success" id="mensagem" role="status" aria-live="polite">{{ mensagem }}</p>
+            {% endif %}
+            {% if mensagem11 %}
+            <p class="flash-message flash-error" id="mensagem11" role="alert">{{ mensagem11 }}</p>
+            {% endif %}
             <h1>AGENDAMENTO</h1>
             <div class="progress-bar" aria-label="Etapas do agendamento">
                 <span class="progress-step is-active" title="Documento e localidade"></span>
                 <span class="progress-step" title="Dados pessoais"></span>
                 <span class="progress-step" title="Confirmação"></span>
             </div>
-               {% if mensagem11 %}
-        <p class="msg2 status-error" id="mensagem11">{{ mensagem11 }}</p>
-        {% endif %}
-
-
             <form class="agenda" action="/enviar" method="POST" aria-label="Novo agendamento">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <fieldset>
@@ -66,12 +73,12 @@
             </fieldset>
         
             <label class="desc" for="nome">NOME COMPLETO:</label><br>
-                <input class="espc" type="text" name="nome" id="nome" placeholder="Digite seu nome completo" required>
+                <input class="espc" type="text" name="nome" id="nome" autocomplete="name" maxlength="200" placeholder="Digite seu nome completo" required>
             <div class="linha-nome-imagem"></div>
             <div class="coluna-nome"></div>
 
             <label class="desc" for="cpf">CPF:</label><br>
-                <input class="espc" type="text" id="cpf" name="cpf" placeholder="000.000.000-00" required>
+                <input class="espc" type="text" id="cpf" name="cpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required>
                 {% if mensagem3 %}
                     <span class="field-error" id="mensagem3">{{ mensagem3 }}</span>
                 {% endif %}
@@ -85,19 +92,21 @@
                 {% endif %}
                 <br>
 
+            <label class="desc" for="email">E-MAIL:</label><br>
+                <input class="espc" type="email" id="email" name="email" autocomplete="email" maxlength="254" placeholder="seuemail@exemplo.com" required>
+                {% if mensagem_email %}
+                    <span class="field-error" id="mensagem_email">{{ mensagem_email }}</span>
+                {% endif %}
+                <br>
 
 
             <label class="desc"for="numero">TEL/CELULAR:</label><br>
-                <input class="espc" type="text" id="numero" name="numero" placeholder="(00) 00000-0000" required><br>
+                <input class="espc" type="tel" id="numero" name="numero" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="(00) 00000-0000" required><br>
 
             <label class="desc" for="dataagendamento">DATA DO AGENDAMENTO:</label><br>
                 <input class="espc" type="date" id="dataagendamento" name="dataagendamento" required><br>
                 
             <button type="submit">FINALIZAR CADASTRO</button>
-
-        {% if mensagem %}
-        <p class="msg2 status-success" id="mensagem" role="status" aria-live="polite">{{ mensagem }}</p>
-        {% endif %}
 
         </form>
         </div>
@@ -106,6 +115,7 @@
         </div>
     </div>
    </main>
+   {% include "rodape.html" %}
    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

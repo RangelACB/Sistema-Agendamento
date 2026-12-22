@@ -15,33 +15,25 @@
             </a>
             <div class="direita-todos">
                 <a class="btn" href="{{ url_for('agendar') }}">NOVO AGENDAMENTO</a>
+                <a class="btn btn-secondary" href="{{ url_for('tutorial_publico') }}">COMO AGENDAR</a>
                 <a class="btn btn-secondary" href="{{ url_for('login') }}">ACESSO ADMINISTRATIVO</a>
             </header>
         </div>
 
         <div class="container-consulta">
+            {% if mensagem %}
+            <p class="flash-message flash-success" role="status" aria-live="polite"><strong>{{ mensagem }}</strong></p>
+            {% endif %}
+            {% if erro %}
+            <p class="flash-message flash-error" role="alert"><strong>{{ erro }}</strong></p>
+            {% endif %}
             <h1>MEUS AGENDAMENTOS</h1>
 
-            {% if mensagem %}
-            <p class="status-success" role="status" aria-live="polite"><strong>{{ mensagem }}</strong></p>
-            {% endif %}
-
-            <form method="POST" action="{{ url_for('meus_agendamentos') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label for="cpf">CPF:</label>
-                <input type="text" id="cpf" name="cpf" value="{{ cpf or '' }}" placeholder="000.000.000-00" autocomplete="off" required>
-                <button type="submit">LOCALIZAR AGENDAMENTOS</button>
-            </form>
-
-            {% if erro %}
-            <p class="status-error" role="alert"><strong>{{ erro }}</strong></p>
-            {% endif %}
-
-            {% if cpf and not registros %}
-            <p class="status-empty">Nenhum agendamento encontrado para este CPF.</p>
-            {% endif %}
-
             {% if registros %}
+            <form class="public-session-end" method="post" action="{{ url_for('encerrar_consulta_publica') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-secondary" type="submit">Encerrar consulta</button>
+            </form>
             <table aria-label="Meus agendamentos">
                 <caption>Agendamentos encontrados para o CPF informado</caption>
                 <thead>
@@ -73,9 +65,30 @@
                     {% endfor %}
                 </tbody>
             </table>
+            {% elif code_pending %}
+            <form method="POST" action="{{ url_for('meus_agendamentos') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="codigo_verificacao">Código enviado ao seu e-mail:</label>
+                <input type="text" id="codigo_verificacao" name="codigo_verificacao" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+                <p class="field-help">O código expira em 10 minutos. Confira também a caixa de spam.</p>
+                <button type="submit" name="acao" value="confirmar_codigo">CONFIRMAR CÓDIGO</button>
+                <button class="btn btn-secondary" type="submit" name="acao" value="cancelar_codigo">Voltar e solicitar outro código</button>
+            </form>
+            {% else %}
+            <form method="POST" action="{{ url_for('meus_agendamentos') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="acao" value="solicitar_codigo">
+                <label for="cpf">CPF:</label>
+                <input type="text" id="cpf" name="cpf" value="{{ cpf or '' }}" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off" required>
+                <label for="email_consulta">E-mail cadastrado no agendamento:</label>
+                <input type="email" id="email_consulta" name="email" value="{{ email or '' }}" maxlength="254" autocomplete="email" required>
+                <p class="field-help">Enviaremos um código de verificação ao e-mail informado no agendamento.</p>
+                <button type="submit">ENVIAR CÓDIGO POR E-MAIL</button>
+            </form>
             {% endif %}
         </div>
     </main>
+    {% include "rodape.html" %}
     <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>

@@ -218,8 +218,21 @@ input[type="submit"]:hover {
 
 .container {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 0.75fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-5);
+}
+
+.container.has-document-preview {
+    grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+}
+
+.container .formulario {
+    width: min(100%, 760px);
+    justify-self: center;
+}
+
+.container.has-document-preview .formulario {
+    width: 100%;
 }
 
 .container-novo_user {
@@ -248,8 +261,22 @@ input[type="submit"]:hover {
     gap: var(--space-3);
 }
 
+.linha-filtros label {
+    display: block;
+    width: 100%;
+}
+
 form {
     margin: 0;
+}
+
+.inline-form,
+.public-session-end {
+    display: inline-flex;
+}
+
+.public-session-end {
+    margin-top: var(--space-3);
 }
 
 label,
@@ -327,6 +354,26 @@ legend {
 .msg2,
 .msglogin {
     color: var(--color-danger);
+}
+
+.flash-message {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid;
+    border-radius: var(--radius-sm);
+    font-weight: 700;
+}
+
+.flash-success {
+    border-color: #86bd8a;
+    background: #e8f5e9;
+    color: #1b5e20;
+}
+
+.flash-error {
+    border-color: #d99a95;
+    background: #fff0ef;
+    color: #8b1e16;
 }
 
 .status-empty {
@@ -414,6 +461,180 @@ tbody tr:nth-child(even) {
     line-height: 1.75;
 }
 
+.site-footer {
+    width: min(960px, calc(100% - 32px));
+    margin: var(--space-6) auto var(--space-4);
+    padding: var(--space-4);
+    border-top: 1px solid var(--color-border);
+    color: var(--color-muted);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.site-footer p {
+    margin: var(--space-1);
+}
+
+.public-intro {
+    width: min(900px, calc(100% - 32px));
+    margin: clamp(24px, 7vh, 72px) auto;
+}
+
+.intro-card {
+    padding: clamp(24px, 5vw, 48px);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow);
+}
+
+.intro-card h1 {
+    background: transparent;
+    padding: 0;
+    text-align: left;
+}
+
+.intro-card > p:not(.eyebrow) {
+    max-width: 62ch;
+    color: var(--color-muted);
+    font-size: 1.1rem;
+}
+
+.eyebrow {
+    color: var(--color-primary-dark);
+    font-size: 0.85rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.intro-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+}
+
+.tutorial-steps {
+    display: grid;
+    gap: var(--space-4);
+    padding-left: 1.5rem;
+}
+
+.tutorial-steps li {
+    padding-left: var(--space-2);
+}
+
+.tutorial-steps li span {
+    display: block;
+    color: var(--color-muted);
+}
+
+.protocol-page {
+    width: min(760px, calc(100% - 32px));
+    margin: var(--space-5) auto;
+}
+
+.protocol-card {
+    padding: var(--space-6);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow);
+}
+
+.protocol-logo {
+    display: block;
+    width: min(180px, 45%);
+    margin: 0 auto var(--space-4);
+}
+
+.protocol-card h1 {
+    margin-bottom: var(--space-4);
+}
+
+.protocol-status {
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+    background: #e8f5e9;
+    color: var(--color-success);
+    font-weight: 700;
+    text-align: center;
+}
+
+.protocol-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    margin: var(--space-5) 0;
+}
+
+.protocol-details div {
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.protocol-details dt {
+    color: var(--color-muted);
+    font-size: 0.9rem;
+}
+
+.protocol-details dd {
+    margin: var(--space-1) 0 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.protocol-access {
+    margin-top: var(--space-5);
+    padding: var(--space-4);
+    border: 1px solid #86bd8a;
+    border-radius: var(--radius-md);
+    background: #e8f5e9;
+}
+
+.protocol-access h2 {
+    margin-top: 0;
+}
+
+.protocol-note {
+    margin-top: var(--space-5);
+    color: var(--color-muted);
+    font-size: 0.9rem;
+}
+
+.protocol-actions {
+    justify-content: center;
+}
+
+@media print {
+    body {
+        background: #fff;
+    }
+
+    .protocol-actions,
+    .accessibility-toolbar,
+    .site-footer,
+    .skip-link {
+        display: none !important;
+    }
+
+    .protocol-page {
+        width: 100%;
+        margin: 0;
+    }
+
+    .protocol-card {
+        border: 0;
+        box-shadow: none;
+    }
+}
+
+.field-help {
+    color: var(--color-muted);
+    font-size: 0.9rem;
+}
+
 .sobre-sistema h2,
 .sobre-sistema h3 {
     border-left: 5px solid var(--color-accent);
@@ -444,17 +665,21 @@ tbody tr:nth-child(even) {
     bottom: var(--space-4);
     z-index: 9999;
     display: flex;
-    gap: var(--space-2);
-    padding: var(--space-2);
-    border: 2px solid #303030;
-    border-radius: var(--radius-md);
+    gap: var(--space-1);
+    width: max-content;
+    padding: var(--space-1);
+    border: 1px solid #303030;
+    border-radius: var(--radius-sm);
     background: #fff;
-    box-shadow: var(--shadow);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18);
 }
 
 .accessibility-toolbar button {
     min-width: 44px;
+    min-height: 44px;
+    padding: var(--space-2);
     background: #303030;
+    font-size: 0.85rem;
 }
 
 .accessibility-toolbar button[aria-pressed="true"] {
@@ -507,8 +732,13 @@ html.high-contrast th {
 }
 
 @media (max-width: 900px) {
-    .container {
+    .container,
+    .container.has-document-preview {
         grid-template-columns: 1fr;
+    }
+
+    .container.has-document-preview .formulario {
+        width: min(100%, 760px);
     }
 
     .form-grid {
@@ -519,6 +749,14 @@ html.high-contrast th {
     .bb,
     .direita-todos {
         align-items: flex-start;
+    }
+
+    .linha-filtros > * {
+        flex: 1 1 100%;
+    }
+
+    .container-consulta > form > button {
+        width: 100%;
     }
 }
 
@@ -537,13 +775,19 @@ html.high-contrast th {
     .direita-todos,
     .principal {
         width: 100%;
-        justify-content: stretch;
+        justify-content: flex-start;
     }
 
     .direita-todos a,
-    .direita-todos .menu-button,
-    .principal .menu-button,
-    .principal a {
+    .principal .menu-button {
+        width: 100%;
+    }
+
+    .direita-todos a {
+        flex: 1 1 100%;
+    }
+
+    .direita-todos .btn {
         width: 100%;
     }
 
@@ -552,7 +796,8 @@ html.high-contrast th {
     .container-consulta,
     .container-novo_user,
     .registros,
-    .sobre-sistema {
+    .sobre-sistema,
+    .public-intro {
         width: calc(100% - 24px);
         margin: var(--space-3) auto;
         padding: var(--space-4);
@@ -562,8 +807,46 @@ html.high-contrast th {
         margin-top: var(--space-5);
     }
 
+    .intro-actions,
+    .intro-actions .btn {
+        width: 100%;
+    }
+
+    .protocol-details {
+        grid-template-columns: 1fr;
+    }
+
+    .protocol-card {
+        padding: var(--space-4);
+    }
+
+    .site-footer {
+        width: calc(100% - 24px);
+        margin-top: var(--space-5);
+    }
+
     .progress-bar {
         grid-template-columns: repeat(3, 1fr);
+    }
+
+    .formulario fieldset {
+        display: grid;
+        grid-template-columns: 24px minmax(0, 1fr);
+        align-items: center;
+        gap: var(--space-2);
+    }
+
+    .formulario fieldset legend {
+        grid-column: 1 / -1;
+    }
+
+    .formulario fieldset input[type="radio"] {
+        grid-column: 1;
+    }
+
+    .formulario fieldset label {
+        grid-column: 2;
+        grid-row: auto;
     }
 
     table,
@@ -615,7 +898,7 @@ html.high-contrast th {
     }
 
     .accessibility-toolbar {
-        left: var(--space-2);
+        left: auto;
         right: var(--space-2);
         bottom: var(--space-2);
         justify-content: center;

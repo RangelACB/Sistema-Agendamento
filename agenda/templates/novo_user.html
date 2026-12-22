@@ -16,7 +16,10 @@
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
     <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
-    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+    <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn" type="submit">SAIR</button>
+    </form>
     </header>
 
     </div>
@@ -25,6 +28,9 @@
 			<div class="container-novo_user">
 			<form class="novo" action="/novo_user" method="POST">
 			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+				{% if mensagem8 %}
+				<p class="flash-message flash-success" id="mensagem8" role="status" aria-live="polite">{{ mensagem8 }}</p>
+				{% endif %}
 			<h1>NOVO USUÁRIO DO SISTEMA</h1>
 
 			<label class="desc" for="nome">NOME COMPLETO:</label>
@@ -36,14 +42,10 @@
 
                 <button type="submit">FINALIZAR</button>
 
-                {% if mensagem8 %}
-                <script src="..//static/js/primeiro.js"></script>
-                <p class="msg2 status-success" id="mensagem8" role="status">{{ mensagem8 }}</p>
-                {% endif%} 
-               
             </form>
         	</div>
     </main>
+    {% include "rodape.html" %}
     <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 
 </body>

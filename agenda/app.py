@@ -1,5 +1,8 @@
 from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, abort, g
+from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 import psycopg2
+from flask_session import Session
 from functools import wraps
 import os
 from dotenv import load_dotenv
@@ -8,10 +11,23 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 import logging
 import calendar
+import json
+import hashlib
+import hmac
+import re
+import secrets
+import smtplib
+import ssl
+import time
+from email.message import EmailMessage
 from pathlib import Path
 from datetime import datetime, date, timedelta
 from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from xml.sax.saxutils import escape
 import io
 from textwrap import wrap
 
@@ -29,22 +45,51 @@ limiter = Limiter(
 
 app.secret_key = os.getenv('SECRET_KEY')
 if not app.secret_key:
-    app.secret_key = os.urandom(32)
-    app.logger.warning(
-        'SECRET_KEY nao configurada; configure-a no ambiente antes de publicar.'
-    )
+    if os.getenv('FLASK_DEBUG', 'false').lower() == 'true':
+        app.secret_key = os.urandom(32)
+    else:
+        raise RuntimeError('Configure uma SECRET_KEY estável antes de iniciar o sistema.')
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_NAME='agenda_session',
     SESSION_COOKIE_SECURE=os.getenv('SESSION_COOKIE_SECURE', 'false').lower() == 'true',
     PERMANENT_SESSION_LIFETIME=int(os.getenv('SESSION_LIFETIME_MINUTES', '480')) * 60,
+    SESSION_TYPE='filesystem',
+    SESSION_FILE_DIR=os.getenv(
+        'SESSION_FILE_DIR',
+        str(Path(app.instance_path) / 'sessions'),
+    ),
+    SESSION_FILE_THRESHOLD=1000,
+    SESSION_USE_SIGNER=True,
+    SESSION_ID_LENGTH=32,
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
 )
 
 app.config['WTF_CSRF_TIME_LIMIT'] = int(os.getenv('CSRF_TOKEN_LIFETIME_SECONDS', '3600'))
+PILOT_MODE = os.getenv('PILOT_MODE', 'true').lower() == 'true'
+MONTHLY_CLOSING_ENABLED = os.getenv(
+    'MONTHLY_CLOSING_ENABLED',
+    'false',
+).lower() == 'true'
+if not PILOT_MODE and not app.config['SESSION_COOKIE_SECURE']:
+    raise RuntimeError('Configure HTTPS e cookies seguros antes de desativar o modo piloto.')
+Session(app)
+if os.getenv('TRUST_PROXY', 'false').lower() == 'true':
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 TABELAS_PERMITIDAS = {'cni', 'te'}
 LIMITE_POR_DOCUMENTO = int(os.getenv('LIMITE_POR_DOCUMENTO', '10'))
+NOME_CRIADOR_SISTEMA = 'Rangel Andrade Cunha Bertoldo'
+
+
+@app.context_processor
+def dados_comuns_dos_templates():
+    return {
+        'ano_corrente': date.today().year,
+        'nome_criador_sistema': NOME_CRIADOR_SISTEMA,
+    }
 
 
 def login_required(view):
@@ -64,7 +109,7 @@ def admin_required(view):
 
         administradores = {
             usuario.strip().lower()
-            for usuario in os.getenv('ADMIN_USERS', 'rangel').split(',')
+            for usuario in os.getenv('ADMIN_USERS', '').split(',')
             if usuario.strip()
         }
         if session['usuario'].lower() not in administradores:
@@ -181,96 +226,267 @@ def datas_indisponiveis():
     return jsonify(datas=datas)
 
 
+PDF_COR_PRIMARIA = colors.HexColor('#8A4300')
+PDF_COR_DESTAQUE = colors.HexColor('#E9B03D')
+PDF_COR_TEXTO = colors.HexColor('#263238')
+PDF_COR_SUAVE = colors.HexColor('#F3F5F7')
+PDF_COR_BORDA = colors.HexColor('#D6DCE2')
+
+
+def estilos_pdf():
+    base = getSampleStyleSheet()
+    return {
+        'subtitle': ParagraphStyle(
+            'ReportSubtitle',
+            parent=base['Normal'],
+            fontName='Helvetica',
+            fontSize=10,
+            leading=14,
+            textColor=colors.HexColor('#52606D'),
+            spaceAfter=12,
+        ),
+        'section': ParagraphStyle(
+            'ReportSection',
+            parent=base['Heading2'],
+            fontName='Helvetica-Bold',
+            fontSize=11,
+            leading=14,
+            textColor=PDF_COR_PRIMARIA,
+            spaceBefore=12,
+            spaceAfter=6,
+            keepWithNext=True,
+        ),
+        'cell': ParagraphStyle(
+            'ReportCell',
+            parent=base['BodyText'],
+            fontName='Helvetica',
+            fontSize=8,
+            leading=10,
+            textColor=PDF_COR_TEXTO,
+        ),
+        'cell_header': ParagraphStyle(
+            'ReportCellHeader',
+            parent=base['BodyText'],
+            fontName='Helvetica-Bold',
+            fontSize=8,
+            leading=10,
+            textColor=colors.white,
+        ),
+        'metric_label': ParagraphStyle(
+            'ReportMetricLabel',
+            parent=base['BodyText'],
+            fontName='Helvetica',
+            fontSize=8,
+            leading=10,
+            textColor=colors.white,
+            alignment=TA_CENTER,
+        ),
+        'metric_value': ParagraphStyle(
+            'ReportMetricValue',
+            parent=base['BodyText'],
+            fontName='Helvetica-Bold',
+            fontSize=14,
+            leading=17,
+            textColor=PDF_COR_TEXTO,
+            alignment=TA_CENTER,
+        ),
+    }
+
+
+def paragrafo_pdf(valor, estilo):
+    return Paragraph(escape(str(valor if valor is not None else '—')), estilo)
+
+
+def desenhar_cabecalho_rodape(pdf_canvas, documento, titulo):
+    largura, altura = A4
+    logo = Path(__file__).parent / 'static' / 'midias' / 'logo2.png'
+    pdf_canvas.saveState()
+
+    if logo.is_file():
+        pdf_canvas.drawImage(
+            str(logo),
+            36,
+            altura - 68,
+            width=48,
+            height=48,
+            preserveAspectRatio=True,
+            anchor='c',
+            mask='auto',
+        )
+
+    pdf_canvas.setFillColor(PDF_COR_TEXTO)
+    pdf_canvas.setFont('Helvetica-Bold', 13)
+    pdf_canvas.drawString(96, altura - 38, 'PREFEITURA DE MORPARÁ')
+    pdf_canvas.setFillColor(PDF_COR_PRIMARIA)
+    pdf_canvas.setFont('Helvetica-Bold', 10)
+    pdf_canvas.drawString(96, altura - 54, titulo.upper())
+
+    pdf_canvas.setStrokeColor(PDF_COR_DESTAQUE)
+    pdf_canvas.setLineWidth(2)
+    pdf_canvas.line(36, altura - 78, largura - 36, altura - 78)
+
+    pdf_canvas.setStrokeColor(PDF_COR_BORDA)
+    pdf_canvas.setLineWidth(0.5)
+    pdf_canvas.line(36, 34, largura - 36, 34)
+    pdf_canvas.setFillColor(colors.HexColor('#66717A'))
+    pdf_canvas.setFont('Helvetica', 8)
+    pdf_canvas.drawString(
+        36,
+        21,
+        f"Gerado em {datetime.now().strftime('%d/%m/%Y às %H:%M')}",
+    )
+    pdf_canvas.drawRightString(largura - 36, 21, f"Página {documento.page}")
+    pdf_canvas.restoreState()
+
+
+def tabela_pdf(cabecalhos, linhas, larguras, estilos):
+    dados = [[paragrafo_pdf(celula, estilos['cell_header']) for celula in cabecalhos]]
+    dados.extend([
+        [paragrafo_pdf(celula, estilos['cell']) for celula in linha]
+        for linha in linhas
+    ])
+    tabela = Table(dados, colWidths=larguras, repeatRows=1, hAlign='LEFT')
+    tabela.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), PDF_COR_PRIMARIA),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('GRID', (0, 0), (-1, -1), 0.35, PDF_COR_BORDA),
+        ('LEFTPADDING', (0, 0), (-1, -1), 7),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 7),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        *[
+            ('BACKGROUND', (0, row), (-1, row), PDF_COR_SUAVE)
+            for row in range(2, len(dados), 2)
+        ],
+    ]))
+    return tabela
+
+
+def adicionar_indicadores_pdf(historia, indicadores, estilos):
+    if not indicadores:
+        return
+
+    col_width = (A4[0] - 72) / len(indicadores)
+    dados = [
+        [paragrafo_pdf(etiqueta, estilos['metric_label']) for etiqueta, _ in indicadores],
+        [paragrafo_pdf(valor, estilos['metric_value']) for _, valor in indicadores],
+    ]
+    tabela = Table(dados, colWidths=[col_width] * len(indicadores), hAlign='LEFT')
+    tabela.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), PDF_COR_PRIMARIA),
+        ('BACKGROUND', (0, 1), (-1, 1), PDF_COR_SUAVE),
+        ('BOX', (0, 0), (-1, -1), 0.7, PDF_COR_BORDA),
+        ('INNERGRID', (0, 0), (-1, -1), 0.7, colors.white),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 8),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+    ]))
+    historia.extend([tabela, Spacer(1, 10)])
+
+
+def gerar_pdf_profissional(buffer, titulo, subtitulo, indicadores, secoes):
+    largura_conteudo = A4[0] - 72
+    estilos = estilos_pdf()
+    historia = [
+        Paragraph(escape(subtitulo), estilos['subtitle']),
+    ]
+    adicionar_indicadores_pdf(historia, indicadores, estilos)
+
+    if not secoes:
+        historia.append(Paragraph('Nenhum agendamento encontrado para este relatório.', estilos['subtitle']))
+
+    for titulo_secao, cabecalhos, linhas, larguras in secoes:
+        historia.append(Paragraph(escape(titulo_secao), estilos['section']))
+        if linhas:
+            historia.append(tabela_pdf(cabecalhos, linhas, larguras, estilos))
+        else:
+            historia.append(Paragraph('Nenhum registro neste grupo.', estilos['subtitle']))
+
+    documento = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=36,
+        leftMargin=36,
+        topMargin=94,
+        bottomMargin=48,
+        title=titulo,
+        author='Prefeitura de Morpará',
+        subject=subtitulo,
+    )
+    documento.build(
+        historia,
+        onFirstPage=lambda pdf_canvas, doc: desenhar_cabecalho_rodape(pdf_canvas, doc, titulo),
+        onLaterPages=lambda pdf_canvas, doc: desenhar_cabecalho_rodape(pdf_canvas, doc, titulo),
+    )
+    buffer.seek(0)
+    return buffer
+
+
 def gerar_relatorio_mensal_pdf(ano, mes, registros):
-    pasta = Path(os.getenv('REPORT_OUTPUT_DIR', 'agenda/relatorios'))
+    pasta = Path(os.getenv(
+        'REPORT_OUTPUT_DIR',
+        str(Path(app.instance_path) / 'reports'),
+    ))
     pasta.mkdir(parents=True, exist_ok=True)
     caminho = pasta / f"fechamento-{ano:04d}-{mes:02d}.pdf"
 
-    pdf = canvas.Canvas(str(caminho), pagesize=A4)
-    largura, altura = A4
-    y = altura - 50
-
-    pdf.setTitle(f"Fechamento mensal {mes:02d}/{ano:04d}")
-    pdf.setFont("Helvetica-Bold", 16)
-    pdf.drawCentredString(largura / 2, y, f"Relatório Mensal de Agendamentos")
-    y -= 25
-    pdf.setFont("Helvetica-Bold", 12)
-    pdf.drawCentredString(largura / 2, y, f"Período: {mes:02d}/{ano:04d}")
-    y -= 35
-
-    pdf.setFont("Helvetica", 10)
-    pdf.drawString(40, y, f"Total CNI: {sum(1 for r in registros if r['tabela'] == 'cni')}")
-    pdf.drawRightString(largura - 40, y, f"Total TE: {sum(1 for r in registros if r['tabela'] == 'te')}")
-    y -= 20
-    pdf.drawString(40, y, f"Total geral: {len(registros)} agendamento(s)")
-    y -= 30
+    totais = {
+        tabela: sum(1 for registro in registros if registro['tabela'] == tabela)
+        for tabela in ('cni', 'te')
+    }
+    secoes = []
+    larguras = [300, 100]
 
     for tabela in ('cni', 'te'):
-        itens = [r for r in registros if r['tabela'] == tabela]
-        if not itens:
-            continue
-
-        if y < 100:
-            pdf.showPage()
-            y = altura - 50
-
-        pdf.setFont("Helvetica-Bold", 12)
-        pdf.drawString(40, y, f"Documento: {tabela.upper()} ({len(itens)} registros)")
-        y -= 24
-
-        datas = sorted(set(str(r['data']) for r in itens), key=lambda valor: (
-            datetime.strptime(valor, '%d/%m/%Y') if '/' in valor
-            else datetime.max
+        itens = [registro for registro in registros if registro['tabela'] == tabela]
+        datas = sorted(set(str(registro['data']) for registro in itens), key=lambda valor: (
+            datetime.strptime(valor, '%d/%m/%Y') if '/' in valor else datetime.max
         ))
 
         for data_registro in datas:
-            itens_do_dia = [r for r in itens if str(r['data']) == data_registro]
-            if y < 100:
-                pdf.showPage()
-                y = altura - 50
-
-            pdf.setFont("Helvetica-Bold", 11)
-            pdf.setFillColorRGB(0.72, 0.42, 0.12)
-            pdf.drawString(40, y, f"Dia {data_registro} - {len(itens_do_dia)} agendamento(s)")
-            pdf.setFillColorRGB(0, 0, 0)
-            y -= 16
-
-            pdf.setFont("Helvetica-Bold", 9)
-            pdf.drawString(40, y, "Nome")
-            pdf.drawString(250, y, "CPF")
-            pdf.drawString(360, y, "Data")
-            pdf.drawString(455, y, "Localidade")
-            y -= 12
-            pdf.line(40, y, largura - 40, y)
-            y -= 14
-
-            pdf.setFont("Helvetica", 8)
+            itens_do_dia = [registro for registro in itens if str(registro['data']) == data_registro]
+            contagens_localidade = {}
             for registro in itens_do_dia:
-                if y < 60:
-                    pdf.showPage()
-                    y = altura - 50
+                localidade = (registro.get('localidade') or 'Não informada').upper()
+                contagens_localidade[localidade] = contagens_localidade.get(localidade, 0) + 1
+            linhas = sorted(contagens_localidade.items())
+            secoes.append((
+                f"{tabela.upper()} · {data_registro} · {len(itens_do_dia)} agendamento(s)",
+                ('Localidade', 'Agendamentos'),
+                linhas,
+                larguras,
+            ))
 
-                nome = str(registro['nome'])[:38]
-                cpf = str(registro['cpf'] or '')
-                pdf.drawString(40, y, nome)
-                pdf.drawString(250, y, cpf)
-                pdf.drawString(360, y, registro['data'])
-                pdf.drawString(455, y, str(registro['localidade'])[:18])
-                y -= 14
+    buffer = io.BytesIO()
+    gerar_pdf_profissional(
+        buffer,
+        'Fechamento mensal de agendamentos',
+        f"Resumo do período de {mes:02d}/{ano:04d}",
+        (
+            ('TOTAL GERAL', len(registros)),
+            ('CNI', totais['cni']),
+            ('TÍTULO DE ELEITOR', totais['te']),
+        ),
+        secoes,
+    )
 
-            y -= 18
-
-        y -= 10
-
-    pdf.save()
+    caminho.write_bytes(buffer.getvalue())
     if not caminho.is_file() or caminho.stat().st_size == 0:
         raise RuntimeError("O relatório mensal não foi criado corretamente.")
     return str(caminho.resolve())
 
 
 def fechar_mes(ano, mes):
+    if not MONTHLY_CLOSING_ENABLED:
+        raise RuntimeError(
+            'Fechamento mensal desativado até a política de retenção ser aprovada.'
+        )
+
     if mes < 1 or mes > 12:
         raise ValueError("Mês inválido.")
+    if (ano, mes) >= (date.today().year, date.today().month):
+        raise ValueError("Só é permitido fechar meses já encerrados.")
 
     ultimo_dia = calendar.monthrange(ano, mes)[1]
     inicio = date(ano, mes, 1)
@@ -375,9 +591,23 @@ def adicionar_cabecalhos_seguranca(response):
     response.headers.setdefault(
         'Content-Security-Policy',
         "default-src 'self'; img-src 'self' data: https://www.morpara.ba.gov.br; "
-        "style-src 'self' 'unsafe-inline'; script-src 'self'",
+        "style-src 'self'; script-src 'self'; object-src 'none'; "
+        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     )
+    if request.endpoint != 'static':
+        response.headers.setdefault('Cache-Control', 'no-store')
+    if request.is_secure:
+        response.headers.setdefault(
+            'Strict-Transport-Security',
+            'max-age=31536000; includeSubDomains',
+        )
     return response
+
+
+@app.before_request
+def exigir_https_fora_do_piloto():
+    if not PILOT_MODE and not request.is_secure:
+        abort(400)
 
 
 @app.errorhandler(403)
@@ -416,7 +646,9 @@ def fechamento_mensal():
     resultado = None
     erro = None
 
-    if request.method == 'POST':
+    if request.method == 'POST' and not MONTHLY_CLOSING_ENABLED:
+        erro = 'Fechamento mensal desativado até a política de retenção ser aprovada.'
+    elif request.method == 'POST':
         try:
             ano = int(request.form.get('ano', ''))
             mes = int(request.form.get('mes', ''))
@@ -446,6 +678,7 @@ def fechamento_mensal():
         resultado=resultado,
         erro=erro,
         fechamentos=fechamentos,
+        fechamento_habilitado=MONTHLY_CLOSING_ENABLED,
         ano_atual=hoje.year,
         mes_atual=hoje.month,
     )
@@ -456,25 +689,34 @@ def conectar_postgres():
         host=os.getenv('DB_HOST', 'localhost'),
         port=os.getenv('DB_PORT', '5432'),
         database=os.getenv('DB_NAME', 'agenda'),
-        user=os.getenv('DB_USER', 'postgres'),
+        user=os.getenv('DB_USER', 'agenda_app'),
         password=os.getenv('DB_PASSWORD', ''),
     )
 
 # Função para registrar as ações de cada usuário
-def registrar_auditoria(usuario, tabela, acao, registro_id):
-    try:
-        conn = conectar_postgres()
-        cursor = conn.cursor()
-        sql = """
-            INSERT INTO auditoria (usuario, tabela, acao, registro_id)
-            VALUES (%s, %s, %s, %s)
-        """
-        cursor.execute(sql, (usuario, tabela, acao, registro_id))
-        conn.commit()
-        cursor.close()
-        conn.close()
-    except Exception as e:
-        print(f"⚠️ Erro ao registrar auditoria: {e}")
+def registrar_auditoria(
+    cursor,
+    usuario,
+    tabela,
+    acao,
+    registro_id,
+    dados_anteriores=None,
+    dados_novos=None,
+):
+    sql = """
+        INSERT INTO auditoria (
+            usuario, tabela, acao, registro_id, dados_anteriores, dados_novos
+        )
+        VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb)
+    """
+    cursor.execute(sql, (
+        usuario,
+        tabela,
+        acao,
+        registro_id,
+        json.dumps(dados_anteriores, ensure_ascii=False) if dados_anteriores is not None else None,
+        json.dumps(dados_novos, ensure_ascii=False) if dados_novos is not None else None,
+    ))
 
 
 # LOGIN E AUTENTICAÇÃO
@@ -488,11 +730,9 @@ def login():
         if not usuario or not senha:
             return render_template('login.html', mensagem7='Informe usuario e senha.')
 
-
         conn = conectar_postgres()
         cur = conn.cursor()
 
-        # Compara usuário e senha (criptografada ou texto)
         query = """
             SELECT * FROM usuarios
             WHERE usuario = %s
@@ -506,6 +746,8 @@ def login():
         conn.close()      
 
         if user:
+            app.session_interface.regenerate(session)
+            session.clear()
             session['usuario'] = usuario
             session.permanent = True
             return redirect(url_for('index'))
@@ -517,14 +759,30 @@ def login():
 
 @app.route('/')
 def inicio():
-    return redirect(url_for('agendar'))
+    if 'usuario' in session:
+        return redirect(url_for('index'))
+    return render_template('inicio_publico.html')
 
 
-@app.route('/logout')
+@app.route('/tutorial')
+def tutorial_publico():
+    if 'usuario' in session:
+        return redirect(url_for('index'))
+    return render_template('tutorial_publico.html')
+
+
+@app.route('/logout', methods=['POST'])
 def logout():
-    session.pop('usuario', None)
     session.clear()
     return redirect(url_for('login'))
+
+
+@app.route('/meus-agendamentos/encerrar', methods=['POST'])
+def encerrar_consulta_publica():
+    session.pop('agendamentos_autorizados', None)
+    session.pop('email_code_challenge', None)
+    session.pop('email_code_pending', None)
+    return redirect(url_for('meus_agendamentos'))
 
 # -----------------------------
 # PÁGINA PRINCIPAL (só se logado)
@@ -534,7 +792,7 @@ def logout():
 def index():
     administradores = {
         usuario.strip().lower()
-        for usuario in os.getenv('ADMIN_USERS', 'rangel').split(',')
+        for usuario in os.getenv('ADMIN_USERS', '').split(',')
         if usuario.strip()
     }
     return render_template(
@@ -570,7 +828,11 @@ def validar_cpf(cpf: str) -> bool:
 @app.route('/formulario')
 @login_required
 def formulario():
-    return render_template('formulario.html', usuario=session['usuario'])  
+    return render_template(
+        'formulario.html',
+        usuario=session['usuario'],
+        piloto=False,
+    )
 
 
 @app.route('/agendar')
@@ -582,40 +844,140 @@ def agendar():
     )
 
 
-def buscar_agendamentos_por_cpf(cpf):
+def validar_email(email):
+    email = (email or '').strip()
+    return (
+        len(email) <= 254
+        and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email) is not None
+    )
+
+
+def criar_codigo_verificacao():
+    return f'{secrets.randbelow(1_000_000):06d}'
+
+
+def hash_codigo_verificacao(codigo):
+    return hmac.new(
+        str(app.secret_key).encode('utf-8'),
+        codigo.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def smtp_configurado():
+    usuario = os.getenv('SMTP_USERNAME', '').strip()
+    senha = os.getenv('SMTP_PASSWORD', '')
+    host = os.getenv('SMTP_HOST', 'smtp.gmail.com').strip()
+    try:
+        porta = int(os.getenv('SMTP_PORT', '587'))
+    except ValueError:
+        return False
+    return bool(host) and validar_email(usuario) and bool(senha) and 1 <= porta <= 65535
+
+
+def enviar_codigo_verificacao_email(destinatario, codigo):
+    usuario = os.getenv('SMTP_USERNAME', '').strip()
+    senha = os.getenv('SMTP_PASSWORD', '')
+    host = os.getenv('SMTP_HOST', 'smtp.gmail.com').strip()
+
+    if not validar_email(usuario) or not senha:
+        raise RuntimeError(
+            'Configure SMTP_USERNAME e SMTP_PASSWORD para habilitar o envio de e-mails.'
+        )
+    try:
+        porta = int(os.getenv('SMTP_PORT', '587'))
+    except ValueError as exc:
+        raise RuntimeError('SMTP_PORT deve ser uma porta numérica válida.') from exc
+
+    mensagem = EmailMessage()
+    mensagem['Subject'] = 'Código para acessar seus agendamentos'
+    mensagem['From'] = usuario
+    mensagem['To'] = destinatario
+    mensagem.set_content(
+        'Olá,\n\n'
+        'Use o código abaixo para acessar seus agendamentos:\n\n'
+        f'{codigo}\n\n'
+        'O código expira em 10 minutos. Se você não solicitou este código, '
+        'ignore esta mensagem.\n'
+    )
+
+    with smtplib.SMTP(host, porta, timeout=15) as servidor:
+        servidor.ehlo()
+        servidor.starttls(context=ssl.create_default_context())
+        servidor.ehlo()
+        servidor.login(usuario, senha)
+        servidor.send_message(mensagem)
+
+
+def _formatar_agendamento(tabela, registro):
+    registro_id, nome, numero, dataagendamento, cpf_registro, localidade = registro
+    data_formatada = (
+        dataagendamento.strftime('%d/%m/%Y')
+        if isinstance(dataagendamento, (date, datetime))
+        else str(dataagendamento)
+    )
+    return {
+        'tabela': tabela,
+        'id': registro_id,
+        'nome': nome,
+        'numero': numero,
+        'data': data_formatada,
+        'data_iso': (
+            dataagendamento.isoformat()
+            if isinstance(dataagendamento, (date, datetime))
+            else str(dataagendamento)
+        ),
+        'cpf': cpf_registro,
+        'localidade': localidade,
+    }
+
+
+def buscar_agendamentos_por_cpf_email(cpf, email):
     registros = []
     conn = conectar_postgres()
     cursor = conn.cursor()
 
-    for tabela in TABELAS_PERMITIDAS:
+    for tabela in sorted(TABELAS_PERMITIDAS):
         cursor.execute(f"""
             SELECT id, nome, numero, dataagendamento, cpf, localidade
             FROM {tabela}
             WHERE regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
+              AND lower(btrim(email)) = %s
             ORDER BY dataagendamento ASC, id ASC
-        """, (cpf,))
+        """, (cpf, email))
 
         for registro in cursor.fetchall():
-            registro_id, nome, numero, dataagendamento, cpf_registro, localidade = registro
-            data_formatada = (
-                dataagendamento.strftime('%d/%m/%Y')
-                if isinstance(dataagendamento, (date, datetime))
-                else str(dataagendamento)
-            )
-            registros.append({
-                'tabela': tabela,
-                'id': registro_id,
-                'nome': nome,
-                'numero': numero,
-                'data': data_formatada,
-                'data_iso': (
-                    dataagendamento.isoformat()
-                    if isinstance(dataagendamento, (date, datetime))
-                    else str(dataagendamento)
-                ),
-                'cpf': cpf_registro,
-                'localidade': localidade,
-            })
+            registros.append(_formatar_agendamento(tabela, registro))
+
+    cursor.close()
+    conn.close()
+    return registros
+
+
+def buscar_agendamentos_autorizados(autorizados):
+    registros = []
+    conn = conectar_postgres()
+    cursor = conn.cursor()
+
+    for tabela in sorted(TABELAS_PERMITIDAS):
+        ids = [
+            item['id']
+            for item in autorizados
+            if item.get('tabela') == tabela and isinstance(item.get('id'), int)
+        ]
+        if not ids:
+            continue
+
+        cursor.execute(f"""
+            SELECT id, nome, numero, dataagendamento, cpf, localidade
+            FROM {tabela}
+            WHERE id = ANY(%s)
+            ORDER BY dataagendamento ASC, id ASC
+        """, (ids,))
+        registros.extend(
+            _formatar_agendamento(tabela, registro)
+            for registro in cursor.fetchall()
+        )
 
     cursor.close()
     conn.close()
@@ -623,56 +985,127 @@ def buscar_agendamentos_por_cpf(cpf):
 
 
 def cpf_esta_autorizado(tabela, registro_id):
-    cpf_publico = session.get('cpf_publico')
-    if not cpf_publico:
-        return False
-
     try:
         tabela = validar_tabela(tabela)
     except ValueError:
         return False
 
-    conn = conectar_postgres()
-    cursor = conn.cursor()
-    cursor.execute(f"""
-        SELECT 1
-        FROM {tabela}
-        WHERE id = %s
-          AND regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
-    """, (registro_id, cpf_publico))
-    autorizado = cursor.fetchone() is not None
-    cursor.close()
-    conn.close()
-    return autorizado
+    return any(
+        item.get('tabela') == tabela and item.get('id') == registro_id
+        for item in session.get('agendamentos_autorizados', [])
+    )
 
 
 @app.route('/meus-agendamentos', methods=['GET', 'POST'])
 @limiter.limit(os.getenv('PUBLIC_SEARCH_RATE_LIMIT', '10 per minute'))
+@limiter.limit(os.getenv('EMAIL_CODE_RATE_LIMIT', '5 per hour'), methods=['POST'])
 def meus_agendamentos():
-    cpf = session.get('cpf_publico')
     mensagem = request.args.get('mensagem')
-    erro = None
+    erro = request.args.get('erro')
+    cpf = ''
+    email = ''
     registros = []
+    code_pending = False
 
     if request.method == 'POST':
-        cpf_informado = ''.join(filter(str.isdigit, request.form.get('cpf', '')))
-        if not validar_cpf(cpf_informado):
-            erro = 'Informe um CPF válido.'
+        acao = request.form.get('acao', 'solicitar_codigo')
+        if acao == 'solicitar_codigo':
+            cpf = ''.join(filter(str.isdigit, request.form.get('cpf', '')))
+            email = request.form.get('email', '').strip().lower()
+            session.pop('agendamentos_autorizados', None)
+            session.pop('email_code_challenge', None)
+            session.pop('email_code_pending', None)
+            if not validar_cpf(cpf) or not validar_email(email):
+                erro = 'Informe um CPF e um e-mail válidos.'
+            elif not smtp_configurado():
+                erro = 'Não foi possível enviar o código agora. Tente novamente mais tarde.'
+            else:
+                session['email_code_pending'] = True
+                registros = buscar_agendamentos_por_cpf_email(cpf, email)
+                code_pending = True
+                mensagem = (
+                    'Se os dados corresponderem a um agendamento, '
+                    'enviaremos um código ao e-mail cadastrado.'
+                )
+                if registros:
+                    codigo = criar_codigo_verificacao()
+                    session['email_code_challenge'] = {
+                        'codigo_hash': hash_codigo_verificacao(codigo),
+                        'autorizados': [
+                            {'tabela': registro['tabela'], 'id': registro['id']}
+                            for registro in registros
+                        ],
+                        'expira_em': int(time.time()) + 600,
+                        'tentativas': 0,
+                    }
+                    try:
+                        enviar_codigo_verificacao_email(email, codigo)
+                    except (OSError, RuntimeError, smtplib.SMTPException):
+                        session.pop('email_code_challenge', None)
+                        session.pop('email_code_pending', None)
+                        app.logger.exception('Falha ao enviar código de verificação por e-mail.')
+                        erro = 'Não foi possível enviar o código agora. Tente novamente mais tarde.'
+                        mensagem = None
+                        code_pending = False
+                registros = []
+        elif acao == 'confirmar_codigo':
+            desafio = session.get('email_code_challenge')
+            codigo = request.form.get('codigo_verificacao', '').strip()
+            if not desafio:
+                erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
+                session['email_code_pending'] = True
+                code_pending = True
+            elif int(desafio.get('expira_em', 0)) <= int(time.time()):
+                session.pop('email_code_challenge', None)
+                erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
+                code_pending = True
+            elif int(desafio.get('tentativas', 0)) >= 5:
+                session.pop('email_code_challenge', None)
+                erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
+                code_pending = True
+            elif not hmac.compare_digest(
+                hash_codigo_verificacao(codigo),
+                desafio.get('codigo_hash', ''),
+            ):
+                desafio['tentativas'] = int(desafio.get('tentativas', 0)) + 1
+                if desafio['tentativas'] >= 5:
+                    session.pop('email_code_challenge', None)
+                    erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
+                else:
+                    session['email_code_challenge'] = desafio
+                    erro = 'Código inválido ou expirado. Solicite um novo código.'
+                code_pending = True
+            else:
+                session['agendamentos_autorizados'] = desafio.get('autorizados', [])
+                session.pop('email_code_challenge', None)
+                session.pop('email_code_pending', None)
+                session.permanent = True
+                return redirect(url_for('meus_agendamentos'))
+        elif acao == 'cancelar_codigo':
+            session.pop('email_code_challenge', None)
+            session.pop('email_code_pending', None)
+            return redirect(url_for('meus_agendamentos'))
         else:
-            cpf = cpf_informado
-            session['cpf_publico'] = cpf
-            session.permanent = True
-
-    if cpf:
-        registros = buscar_agendamentos_por_cpf(cpf)
+            abort(400)
+    else:
+        desafio = session.get('email_code_challenge')
+        if desafio and int(desafio.get('expira_em', 0)) <= int(time.time()):
+            session.pop('email_code_challenge', None)
+            erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
+        code_pending = bool(session.get('email_code_pending'))
+        autorizados = session.get('agendamentos_autorizados', [])
+        if autorizados:
+            registros = buscar_agendamentos_autorizados(autorizados)
 
     return render_template(
         'meus_agendamentos.html',
         usuario=None,
         registros=registros,
         cpf=cpf,
+        email=email,
         mensagem=mensagem,
         erro=erro,
+        code_pending=code_pending,
     )
 
 
@@ -697,13 +1130,16 @@ def alterar_meu_agendamento(tabela, id):
         if nova_data < date.today():
             cursor.close()
             conn.close()
-            return "Não é permitido agendar em data passada.", 400
+            return redirect(url_for(
+                'meus_agendamentos',
+                erro="Não é permitido agendar em data passada.",
+            ))
 
         erro_data = validar_data_agendamento(nova_data)
         if erro_data:
             cursor.close()
             conn.close()
-            return redirect(url_for('meus_agendamentos', mensagem=erro_data))
+            return redirect(url_for('meus_agendamentos', erro=erro_data))
 
         cursor.execute(
             "SELECT pg_advisory_xact_lock(hashtext(%s))",
@@ -721,18 +1157,50 @@ def alterar_meu_agendamento(tabela, id):
             conn.close()
             return redirect(url_for(
                 'meus_agendamentos',
-                mensagem='Essa data já atingiu o limite de agendamentos.',
+                erro='Essa data já atingiu o limite de agendamentos.',
             ))
 
         cursor.execute(f"""
-            UPDATE {tabela}
-            SET dataagendamento = %s
+            SELECT nome, dataagendamento
+            FROM {tabela}
             WHERE id = %s
-        """, (nova_data, id))
-        conn.commit()
-        cursor.close()
-        conn.close()
-        registrar_auditoria('PUBLICO', tabela, 'alterou_data', id)
+            FOR UPDATE
+        """, (id,))
+        registro_anterior = cursor.fetchone()
+        if not registro_anterior:
+            cursor.close()
+            conn.close()
+            abort(404)
+
+        try:
+            cursor.execute(f"""
+                UPDATE {tabela}
+                SET dataagendamento = %s
+                WHERE id = %s
+            """, (nova_data, id))
+            registrar_auditoria(
+                cursor,
+                'PUBLICO',
+                tabela,
+                'alterou_data',
+                id,
+                dados_anteriores={
+                    'nome': registro_anterior[0],
+                    'dataagendamento': registro_anterior[1].isoformat(),
+                },
+                dados_novos={
+                    'nome': registro_anterior[0],
+                    'dataagendamento': nova_data.isoformat(),
+                },
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            app.logger.exception('Falha ao alterar data do agendamento.')
+            return "Não foi possível alterar a data. Tente novamente.", 500
+        finally:
+            cursor.close()
+            conn.close()
         return redirect(url_for(
             'meus_agendamentos',
             mensagem='Data do agendamento alterada com sucesso.',
@@ -766,11 +1234,39 @@ def excluir_meu_agendamento(tabela, id):
 
     conn = conectar_postgres()
     cursor = conn.cursor()
-    cursor.execute(f"DELETE FROM {tabela} WHERE id = %s", (id,))
-    conn.commit()
-    cursor.close()
-    conn.close()
-    registrar_auditoria('PUBLICO', tabela, 'excluiu_publicamente', id)
+    cursor.execute(f"""
+        SELECT nome, dataagendamento
+        FROM {tabela}
+        WHERE id = %s
+        FOR UPDATE
+    """, (id,))
+    registro_anterior = cursor.fetchone()
+    if not registro_anterior:
+        cursor.close()
+        conn.close()
+        abort(404)
+
+    try:
+        cursor.execute(f"DELETE FROM {tabela} WHERE id = %s", (id,))
+        registrar_auditoria(
+            cursor,
+            'PUBLICO',
+            tabela,
+            'excluiu_publicamente',
+            id,
+            dados_anteriores={
+                'nome': registro_anterior[0],
+                'dataagendamento': registro_anterior[1].isoformat(),
+            },
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        app.logger.exception('Falha ao excluir agendamento público.')
+        return "Não foi possível excluir o agendamento. Tente novamente.", 500
+    finally:
+        cursor.close()
+        conn.close()
 
     return redirect(url_for(
         'meus_agendamentos',
@@ -783,6 +1279,7 @@ def receber_dados():
     documento = request.form.get('documento', '').strip().lower()
     nome = request.form.get('nome', '').strip()
     cpf = request.form.get('cpf', '').strip()
+    email = request.form.get('email', '').strip().lower()
     numero = request.form.get('numero', '').strip()
     dataagendamento = request.form.get('dataagendamento', '').strip()
     localidade = request.form.get('localidade', '').strip().lower()
@@ -792,6 +1289,11 @@ def receber_dados():
 
     if not nome:
         return "Nome invalido.", 400
+    if not validar_email(email):
+        return render_template(
+            'formulario.html',
+            mensagem_email='Informe um e-mail válido para confirmar o acesso ao agendamento.',
+        ), 400
 
     if localidade not in ('sede', 'interior', 'outros'):
         return "Localidade invalida.", 400
@@ -840,7 +1342,11 @@ def receber_dados():
         return render_template('formulario.html', mensagem11="⛔ Essa data já atingiu o limite de agendamentos.")
 
     # 🔍 Verifica se CPF já existe
-    cursor.execute(f"SELECT cpf FROM {tabela} WHERE cpf = %s", (cpf,))
+    cursor.execute(f"""
+        SELECT 1
+        FROM {tabela}
+        WHERE regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
+    """, (cpf,))
     cpf_existente = cursor.fetchone()
 
     if cpf_existente:
@@ -853,22 +1359,61 @@ def receber_dados():
 
     # ✅ Se passou em tudo, insere
     sql = f"""
-    INSERT INTO {tabela} (documento, nome, cpf, numero, dataagendamento, localidade) 
-    VALUES (%s, %s, %s, %s, %s, %s)
+    INSERT INTO {tabela} (
+        documento, nome, cpf, email, numero, dataagendamento, localidade
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
     RETURNING id
     """
-    cursor.execute(sql, (documento, nome, cpf, numero, dataagendamento, localidade))
-    registro_id = cursor.fetchone()[0]
-    conn.commit()
+    try:
+        cursor.execute(sql, (
+            documento,
+            nome,
+            cpf,
+            email,
+            numero,
+            dataagendamento,
+            localidade,
+        ))
+        registro_id = cursor.fetchone()[0]
 
-    usuario_operacao = session.get('usuario', 'PUBLICO')
-    registrar_auditoria(usuario_operacao, tabela, 'inseriu', registro_id)
+        usuario_operacao = session.get('usuario', 'PUBLICO')
+        registrar_auditoria(cursor, usuario_operacao, tabela, 'inseriu', registro_id)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        app.logger.exception('Falha ao criar agendamento.')
+        cursor.close()
+        conn.close()
+        return "Não foi possível concluir o agendamento. Tente novamente.", 500
 
     cursor.close()
     conn.close()
 
-    return render_template('formulario.html', mensagem="Agendamento realizado com sucesso! ✅")
+    session.pop('agendamentos_autorizados', None)
+    session.pop('email_code_challenge', None)
+    session.pop('email_code_pending', None)
+    session['protocolo_agendamento'] = {
+        'numero': f'{documento.upper()}-{registro_id:06d}',
+        'nome': nome,
+        'documento': 'Carteira de Identidade' if documento == 'cni' else 'Título de Eleitor',
+        'data': dataagendamento.strftime('%d/%m/%Y'),
+        'localidade': {
+            'sede': 'Sede',
+            'interior': 'Interior',
+            'outros': 'Outro município',
+        }[localidade],
+    }
+    session.permanent = True
+    return redirect(url_for('protocolo_agendamento'))
 
+
+@app.route('/protocolo-agendamento')
+def protocolo_agendamento():
+    protocolo = session.pop('protocolo_agendamento', None)
+    if not protocolo:
+        return redirect(url_for('agendar'))
+    return render_template('protocolo_agendamento.html', protocolo=protocolo)
 
 
 @app.route('/consultar', methods=['GET', 'POST'])
@@ -951,6 +1496,11 @@ def consultar_dados():
     return render_template(
         'consultar.html', 
         usuario=session['usuario'],
+        is_admin=session['usuario'].lower() in {
+            nome.strip().lower()
+            for nome in os.getenv('ADMIN_USERS', '').split(',')
+            if nome.strip()
+        },
         registros=registros,
         tabela=tabela,
         data_filtro=data_filtro,
@@ -971,10 +1521,24 @@ def gerar_pdf():
     except ValueError:
         return "Tabela invalida.", 400
 
+    if data_filtro:
+        try:
+            datetime.strptime(data_filtro, '%Y-%m-%d')
+        except ValueError:
+            return "Data inválida.", 400
+
+    return send_file(
+        construir_pdf_agendamentos(tabela, data_filtro),
+        as_attachment=False,
+        download_name=f"relatorio_{tabela}.pdf",
+        mimetype='application/pdf',
+    )
+
+
+def construir_pdf_agendamentos(tabela, data_filtro):
     conn = conectar_postgres()
     cursor = conn.cursor()
 
-    # Consulta os registros
     if data_filtro:
         cursor.execute(f"""
             SELECT documento, nome, numero, dataagendamento, localidade
@@ -993,7 +1557,6 @@ def gerar_pdf():
     cursor.close()
     conn.close()
 
-    # Agrupa por localidade
     grupos = {"INTERIOR": [], "SEDE": [], "OUTRO MUNICÍPIO": []}
     for r in registros:
         documento, nome, numero, dataagendamento, localidade = r
@@ -1005,110 +1568,65 @@ def gerar_pdf():
         else:
             grupos["OUTRO MUNICÍPIO"].append(r)
 
-    # Cria PDF em memória
-    buffer = io.BytesIO()
-    p = canvas.Canvas(buffer, pagesize=A4)
-
-    # Margens menores
-    margem_esquerda = 30
-    margem_direita = 540
-    y = 810
-
-    # Cabeçalho principal
-    p.setFont("Helvetica-Bold", 14)
-    p.drawCentredString(300, y, "Relatório de Agendamentos")
-
-    y -= 18
-    p.setFont("Helvetica", 8)
-    p.drawString(margem_esquerda, y, f"Tabela: {tabela.upper()}")
-
     if data_filtro:
         try:
-            # Se vier como string no formato padrão do HTML (aaaa-mm-dd)
-            data_formatada = datetime.strptime(str(data_filtro), '%Y-%m-%d').strftime('%d/%m/%Y')
+            data_formatada = datetime.strptime(
+                str(data_filtro),
+                '%Y-%m-%d',
+            ).strftime('%d/%m/%Y')
         except ValueError:
-            # Caso já venha formatada ou em outro tipo
             data_formatada = str(data_filtro)
-    
-        p.drawString(230, y, f"Data: {data_formatada}")
+        periodo = f"Data do agendamento: {data_formatada}"
+    else:
+        periodo = "Período: todos os agendamentos cadastrados"
 
-
-
-    y -= 15
-
-    # Gera cada grupo
+    larguras = [34, 68, 173, 86, 74, 88]
+    secoes = []
     for nome_local, registros_local in grupos.items():
         if not registros_local:
             continue
 
-        p.setFont("Helvetica-Bold", 9)
-        p.drawString(margem_esquerda, y, f"Localidade: {nome_local} ({len(registros_local)} registros)")
-        y -= 12
+        linhas = []
+        for indice, (documento, nome, numero, dataagendamento, localidade) in enumerate(
+            registros_local,
+            1,
+        ):
+            data_formatada = (
+                dataagendamento.strftime('%d/%m/%Y')
+                if isinstance(dataagendamento, (date, datetime))
+                else str(dataagendamento)
+            )
+            linhas.append((
+                indice,
+                str(documento).upper(),
+                str(nome).upper(),
+                numero or '—',
+                data_formatada,
+                localidade or '—',
+            ))
 
-        # Cabeçalho da tabela
-        p.setFont("Helvetica-Bold", 8)
-        p.drawString(margem_esquerda, y, "Nº")
-        p.drawString(margem_esquerda + 25, y, "Documento")
-        p.drawString(margem_esquerda + 90, y, "Nome")
-        p.drawString(margem_esquerda + 280, y, "Número")
-        p.drawString(margem_esquerda + 360, y, "Data")
-        p.line(margem_esquerda - 5, y - 2, margem_direita, y - 2)
-        y -= 12
+        secoes.append((
+            f"{nome_local} · {len(registros_local)} agendamento(s)",
+            ('Nº', 'Documento', 'Nome', 'Telefone', 'Data', 'Localidade'),
+            linhas,
+            larguras,
+        ))
 
-        # Linhas dos dados
-        p.setFont("Helvetica", 8)
-        for cont, (documento, nome, numero, dataagendamento, localidade) in enumerate(registros_local, 1):
-            if isinstance(dataagendamento, (date, datetime)):
-                data_fmt = dataagendamento.strftime('%d/%m/%Y')
-            else:
-                data_fmt = str(dataagendamento)
-
-            nome = str(nome).upper()
-            documento = str(documento).upper()
-            linhas_nome = wrap(nome, 35)
-
-            # Primeira linha
-            p.drawString(margem_esquerda, y, str(cont))
-            p.drawString(margem_esquerda + 25, y, documento)
-            p.drawString(margem_esquerda + 90, y, linhas_nome[0])
-            p.drawString(margem_esquerda + 280, y, str(numero))
-            p.drawString(margem_esquerda + 360, y, data_fmt)
-
-            # Linhas verticais (divisões)
-            p.line(margem_esquerda + 20, y + 8, margem_esquerda + 20, y - 6)
-            p.line(margem_esquerda + 85, y + 8, margem_esquerda + 85, y - 6)
-            p.line(margem_esquerda + 270, y + 8, margem_esquerda + 270, y - 6)
-            p.line(margem_esquerda + 350, y + 8, margem_esquerda + 350, y - 6)
-            p.line(margem_direita, y + 8, margem_direita, y - 6)
-
-            # Nome longo (múltiplas linhas)
-            for extra in linhas_nome[1:]:
-                y -= 10
-                p.drawString(margem_esquerda + 90, y, extra)
-
-            # Linha horizontal inferior
-            y -= 14
-            p.line(margem_esquerda - 5, y + 10, margem_direita, y + 10)
-
-            # Quebra de página
-            if y < 60:
-                p.showPage()
-                p.setFont("Helvetica", 8)
-                y = 780
-
-        y -= 20  # espaço entre grupos
-
-    p.showPage()
-    p.save()
-    buffer.seek(0)
-
-    return send_file(
+    buffer = io.BytesIO()
+    gerar_pdf_profissional(
         buffer,
-        as_attachment=True,
-        download_name=f"relatorio_{tabela}.pdf",
-        mimetype='application/pdf'
+        'Relatório de agendamentos',
+        f"Documento: {tabela.upper()} · {periodo}",
+        (
+            ('TOTAL DE REGISTROS', len(registros)),
+            ('DOCUMENTO', tabela.upper()),
+            ('LOCALIDADES', sum(bool(grupo) for grupo in grupos.values())),
+        ),
+        secoes,
     )
 
+    buffer.seek(0)
+    return buffer
 
 
 @app.route('/excluir/<tabela>/<int:id>', methods=['POST'])
@@ -1119,27 +1637,52 @@ def excluir(tabela, id):
     except ValueError:
         return "Tabela inválida.", 400
 
+    conn = conectar_postgres()
+    cursor = conn.cursor()
     try:
-        conn = conectar_postgres()
-        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT nome, dataagendamento
+            FROM {tabela}
+            WHERE id = %s
+            FOR UPDATE
+        """, (id,))
+        registro_anterior = cursor.fetchone()
+        if not registro_anterior:
+            abort(404)
+
         query = f"DELETE FROM {tabela} WHERE id = %s"
         cursor.execute(query, (id,))
-        conn.commit()
 
          #AUDITORIA DA EXCLUSÃO
         usuario = session['usuario']
-        registrar_auditoria(usuario, tabela, 'excluiu', id)
-
-        cursor.close()
-        conn.close()
+        registrar_auditoria(
+            cursor,
+            usuario,
+            tabela,
+            'excluiu',
+            id,
+            dados_anteriores={
+                'nome': registro_anterior[0],
+                'dataagendamento': registro_anterior[1].isoformat(),
+            },
+        )
+        conn.commit()
 
         # 🔹 Marca que deve retornar com a última consulta
         session['retornar_consulta'] = True
 
         return redirect(url_for('consultar_dados', mensagem6=f"Agendamento excluido com Sucesso!✅"))
 
-    except Exception as e:
-        return f"Erro ao excluir: {e}"
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        app.logger.exception('Falha ao excluir agendamento.')
+        return "Não foi possível excluir o agendamento. Tente novamente.", 500
+    finally:
+        cursor.close()
+        conn.close()
 
 
 
@@ -1155,7 +1698,7 @@ def editar(tabela, id):
     conn = conectar_postgres()
     cursor = conn.cursor()
     cursor.execute(f"""
-        SELECT id, nome, numero, dataagendamento
+        SELECT id, nome, numero, dataagendamento, email
          FROM {tabela} WHERE id = %s
          """, (id,))
     registro = cursor.fetchone()
@@ -1171,6 +1714,7 @@ def atualizar():
     tabela = request.form.get('tabela', '').strip().lower()
     nome = request.form.get('nome', '').strip()
     numero = request.form.get('numero', '').strip()
+    email = request.form.get('email', '').strip().lower()
     data_str = request.form.get('dataagendamento', '').strip()
 
     try:
@@ -1180,6 +1724,8 @@ def atualizar():
 
     if not nome:
         return "Nome invalido.", 400
+    if email and not validar_email(email):
+        return "E-mail inválido.", 400
 
     try:
         dataagendamento = datetime.strptime(data_str, '%Y-%m-%d').date()
@@ -1193,7 +1739,7 @@ def atualizar():
         return render_template(
             'atualizar.html',
             mensagem=f"⛔ {erro_data}",
-            registro=(id, nome, numero, dataagendamento),
+            registro=(id, nome, numero, dataagendamento, email),
             tabela=tabela,
             usuario=session['usuario'],
         )
@@ -1202,49 +1748,75 @@ def atualizar():
     conn = conectar_postgres()
     cursor = conn.cursor()
 
-    cursor.execute(
-        "SELECT pg_advisory_xact_lock(hashtext(%s))",
-        (f"{tabela}:{dataagendamento.isoformat()}",),
-    )
+    try:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))",
+            (f"{tabela}:{dataagendamento.isoformat()}",),
+        )
+        cursor.execute(f"""
+            SELECT COUNT(*)
+            FROM {tabela}
+            WHERE dataagendamento = %s
+              AND id != %s
+        """, (dataagendamento, id))
 
-    # Verifica limite por documento para a nova data
-    # Ignorando o próprio registro
-    cursor.execute(f"""
-        SELECT COUNT(*)
-        FROM {tabela}
-        WHERE dataagendamento = %s
-        AND id != %s
-    """, (dataagendamento, id))
+        if cursor.fetchone()[0] >= LIMITE_POR_DOCUMENTO:
+            return render_template(
+                'atualizar.html',
+                mensagem="⛔ Essa data já atingiu o limite de agendamentos. Escolha outra.",
+                registro=(id, nome, numero, dataagendamento, email),
+                tabela=tabela,
+                usuario=session['usuario'],
+            )
 
-    total = cursor.fetchone()[0]
+        cursor.execute(f"""
+            SELECT nome, numero, dataagendamento, email
+            FROM {tabela}
+            WHERE id = %s
+            FOR UPDATE
+        """, (id,))
+        registro_anterior = cursor.fetchone()
+        if not registro_anterior:
+            abort(404)
 
-    if total >= LIMITE_POR_DOCUMENTO:
+        cursor.execute(f"""
+            UPDATE {tabela}
+            SET nome = %s, numero = %s, dataagendamento = %s, email = %s
+            WHERE id = %s
+        """, (nome, numero, dataagendamento, email or None, id))
+        registrar_auditoria(
+            cursor,
+            session['usuario'],
+            tabela,
+            'atualizou',
+            id,
+            dados_anteriores={
+                'nome': registro_anterior[0],
+                'numero': registro_anterior[1],
+                'dataagendamento': registro_anterior[2].isoformat(),
+                'email_cadastrado': bool(registro_anterior[3]),
+            },
+            dados_novos={
+                'nome': nome,
+                'numero': numero,
+                'dataagendamento': dataagendamento.isoformat(),
+                'email_cadastrado': bool(email),
+            },
+        )
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        app.logger.exception('Falha ao atualizar agendamento administrativo.')
+        return "Não foi possível atualizar o agendamento. Tente novamente.", 500
+    finally:
         cursor.close()
         conn.close()
-        return render_template(
-            'atualizar.html',
-            mensagem="⛔ Essa data já atingiu o limite de agendamentos. Escolha outra.",
-            registro=(id, nome, numero, dataagendamento),
-            tabela=tabela,
-            usuario=session['usuario']
-        )
-
-    # ✅ Se ainda houver vaga na data, atualiza normalmente
-    cursor.execute(f"""
-        UPDATE {tabela}
-        SET nome = %s, numero = %s, dataagendamento = %s
-        WHERE id = %s
-    """, (nome, numero, dataagendamento, id))
-
-    conn.commit()
-
-    registrar_auditoria(session['usuario'], tabela, 'atualizou', id)
 
     # 🔹 Marca que deve retornar com a última consulta
     session['retornar_consulta'] = True
-
-    cursor.close()
-    conn.close()
 
     return redirect(
         url_for(
@@ -1276,7 +1848,12 @@ def auditoria():
             a.tabela,
             a.acao,
             a.registro_id,
-            COALESCE(te.nome, cni.nome) AS nome_pessoa,
+            COALESCE(
+                a.dados_anteriores->>'nome',
+                a.dados_novos->>'nome',
+                te.nome,
+                cni.nome
+            ) AS nome_pessoa,
             a.data_hora
         FROM auditoria a
         LEFT JOIN te  ON (LOWER(a.tabela) = 'te'  AND te.id  = a.registro_id)
@@ -1377,31 +1954,54 @@ def excluir_feriado(id):
 @app.route('/novo_user', methods=['GET', 'POST'])
 @admin_required
 def novo():
+    mensagem8 = None
     if request.method == 'POST':
-        nome = request.form.get('nome')
-        usuario = request.form.get('user')
+        nome = request.form.get('nome', '').strip()
+        usuario = request.form.get('user', '').strip()
         senha = request.form.get('senha')
 
         if not nome or not usuario or not senha:
-            return render_template(
-                'novo_user.html',
-                usuario=session['usuario'],
-                mensagem8='Preencha todos os campos.'
-            )
+            mensagem8 = 'Preencha todos os campos.'
+        elif len(nome) > 200 or len(usuario) > 100:
+            mensagem8 = 'O nome ou usuário excede o tamanho permitido.'
+        elif len(senha) < 12 or len(senha.encode('utf-8')) > 72:
+            mensagem8 = 'Use uma senha com pelo menos 12 caracteres e no máximo 72 bytes.'
+        else:
+            conn = conectar_postgres()
+            cursor = conn.cursor()
+            try:
+                cursor.execute("""
+                    INSERT INTO usuarios (nome, usuario, senha)
+                    VALUES (%s, %s, crypt(%s, gen_salt('bf')))
+                    RETURNING id
+                """, (nome, usuario, senha))
+                usuario_id = cursor.fetchone()[0]
+                registrar_auditoria(
+                    cursor,
+                    session['usuario'],
+                    'usuarios',
+                    'criou_usuario',
+                    usuario_id,
+                    dados_novos={'nome': nome, 'usuario': usuario},
+                )
+                conn.commit()
+                mensagem8 = 'Usuário cadastrado com sucesso.'
+            except psycopg2.errors.UniqueViolation:
+                conn.rollback()
+                mensagem8 = 'Esse nome de usuário já está cadastrado.'
+            except Exception:
+                conn.rollback()
+                app.logger.exception('Falha ao cadastrar usuário administrativo.')
+                abort(500)
+            finally:
+                cursor.close()
+                conn.close()
 
-        conn = conectar_postgres()
-        cursor = conn.cursor()
-
-        sql = """
-        INSERT INTO usuarios (nome, usuario, senha) 
-        VALUES (%s, %s, crypt(%s, gen_salt('bf')))
-        """
-        cursor.execute(sql, (nome, usuario, senha))
-        conn.commit()
-        cursor.close()
-        conn.close()
-
-    return render_template('novo_user.html', usuario=session['usuario'], mensagem8='Usuário cadastrado com sucesso')
+    return render_template(
+        'novo_user.html',
+        usuario=session['usuario'],
+        mensagem8=mensagem8,
+    )
 
 @app.route('/datas_disponiveis')
 @login_required
@@ -1444,29 +2044,33 @@ def datas_disponiveis():
     return jsonify(eventos)
 
 if __name__ == '__main__':
-    def fechamento_programado():
-        hoje = date.today()
+    if MONTHLY_CLOSING_ENABLED:
+        def fechamento_programado():
+            hoje = date.today()
+            mes_anterior = hoje.replace(day=1) - timedelta(days=1)
+            try:
+                fechar_mes(mes_anterior.year, mes_anterior.month)
+                app.logger.info("Fechamento mensal concluído.")
+            except Exception:
+                app.logger.exception("Falha no fechamento mensal automático.")
+
         try:
-            fechar_mes(hoje.year, hoje.month)
-            app.logger.info("Fechamento mensal concluído.")
+            from apscheduler.schedulers.background import BackgroundScheduler
+            from apscheduler.triggers.cron import CronTrigger
+
+            scheduler = BackgroundScheduler(timezone=os.getenv('TIMEZONE', 'America/Bahia'))
+            scheduler.add_job(
+                fechamento_programado,
+                trigger=CronTrigger(day=1, hour=0, minute=10),
+                id='fechamento-mensal',
+                replace_existing=True,
+                max_instances=1,
+            )
+            scheduler.start()
         except Exception:
-            app.logger.exception("Falha no fechamento mensal automático.")
-
-    try:
-        from apscheduler.schedulers.background import BackgroundScheduler
-        from apscheduler.triggers.cron import CronTrigger
-
-        scheduler = BackgroundScheduler(timezone=os.getenv('TIMEZONE', 'America/Bahia'))
-        scheduler.add_job(
-            fechamento_programado,
-            trigger=CronTrigger(day='last', hour=23, minute=55),
-            id='fechamento-mensal',
-            replace_existing=True,
-            max_instances=1,
-        )
-        scheduler.start()
-    except Exception:
-        app.logger.exception("Não foi possível iniciar o agendador mensal.")
+            app.logger.exception("Não foi possível iniciar o agendador mensal.")
+    else:
+        app.logger.warning("Fechamento mensal desativado até aprovação da política de retenção.")
 
     if os.getenv('FLASK_DEBUG', 'false').lower() == 'true':
         app.run(

@@ -5,10 +5,14 @@ services:
     environment:
       POSTGRES_DB: agenda
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-altere-a-senha}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Configure POSTGRES_ADMIN_PASSWORD no .env}
+      APP_DB_USER: ${DB_USER:-agenda_app}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?Configure DB_PASSWORD no .env}
     volumes:
       - postgres_data:/var/lib/postgresql
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./database/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+      - ./database/create_app_role.sql:/opt/create_app_role.sql:ro
+      - ./database/create_app_role.sh:/docker-entrypoint-initdb.d/20-create-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d agenda"]
       interval: 10s
@@ -18,16 +22,37 @@ services:
   app:
     build: .
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
+      SECRET_KEY: ${SECRET_KEY:?Configure SECRET_KEY no .env}
+      ADMIN_USERS: ${ADMIN_USERS:?Configure ADMIN_USERS no .env}
       DB_HOST: database
       DB_PORT: 5432
+      DB_NAME: agenda
+      DB_USER: ${DB_USER:-agenda_app}
+      DB_PASSWORD: ${DB_PASSWORD:?Configure DB_PASSWORD no .env}
+      FLASK_HOST: 0.0.0.0
+      FLASK_PORT: 5000
+      FLASK_DEBUG: "false"
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      SESSION_LIFETIME_MINUTES: ${SESSION_LIFETIME_MINUTES:-60}
+      SESSION_FILE_DIR: /data/sessions
+      REPORT_OUTPUT_DIR: /data/reports
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_CODE_RATE_LIMIT: ${EMAIL_CODE_RATE_LIMIT:-5 per hour}
+      PILOT_MODE: ${PILOT_MODE:-true}
+      MONTHLY_CLOSING_ENABLED: ${MONTHLY_CLOSING_ENABLED:-false}
     depends_on:
       database:
         condition: service_healthy
     ports:
       - "5000:5000"
+    volumes:
+      - app_data:/data
 
 volumes:
   postgres_data:
+  app_data:

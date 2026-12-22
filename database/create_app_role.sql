@@ -1,0 +1,27 @@
+\set ON_ERROR_STOP on
+
+SELECT format(
+    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %L',
+    :'app_user',
+    :'app_password'
+)
+WHERE NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname = :'app_user'
+)
+\gexec
+
+ALTER ROLE :"app_user"
+    LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+    PASSWORD :'app_password';
+GRANT CONNECT ON DATABASE :"app_database" TO :"app_user";
+GRANT USAGE ON SCHEMA public TO :"app_user";
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM :"app_user";
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM :"app_user";
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM :"app_user";
+GRANT SELECT, INSERT ON usuarios TO :"app_user";
+GRANT SELECT, INSERT, UPDATE, DELETE ON cni, te TO :"app_user";
+GRANT SELECT, INSERT ON auditoria TO :"app_user";
+GRANT SELECT, INSERT, UPDATE ON fechamentos_mensais TO :"app_user";
+GRANT SELECT, INSERT, UPDATE, DELETE ON feriados TO :"app_user";
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO :"app_user";

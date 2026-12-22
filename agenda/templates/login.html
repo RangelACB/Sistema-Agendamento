@@ -27,7 +27,8 @@
             <p class="msg2 status-error" id="mensagem7" role="alert">{{ mensagem7 }}</p>
             {% endif%}   
     </main>
-    <script src="../static/js/primeiro.js"></script>
+    {% include "rodape.html" %}
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
            
 </body>
 </html>

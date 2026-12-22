@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f6f8">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Como agendar | Prefeitura de Morpará</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <header class="site-header">
+        <a href="{{ url_for('inicio') }}" aria-label="Página inicial do agendamento">
+            <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Prefeitura de Morpará" class="logo">
+        </a>
+        <nav class="direita-todos" aria-label="Navegação pública">
+            <a class="btn btn-secondary" href="{{ url_for('meus_agendamentos') }}">Meus agendamentos</a>
+            <a class="btn btn-secondary" href="{{ url_for('login') }}">Acesso administrativo</a>
+        </nav>
+    </header>
+    <main id="conteudo-principal" class="public-intro">
+        <section class="intro-card tutorial-card" aria-labelledby="tutorial-title">
+            <p class="eyebrow">Passo a passo</p>
+            <h1 id="tutorial-title">Como fazer seu agendamento</h1>
+            <ol class="tutorial-steps">
+                <li><strong>Escolha o documento e a localidade</strong><span>Selecione o tipo de atendimento e onde deseja ser atendido.</span></li>
+                <li><strong>Preencha seus dados</strong><span>Informe nome, CPF, e-mail, telefone e escolha uma data disponível.</span></li>
+                <li><strong>Salve ou imprima seu protocolo</strong><span>Após confirmar, você poderá imprimir ou salvar o comprovante em PDF.</span></li>
+                <li><strong>Consulte quando precisar</strong><span>Em “Meus agendamentos”, informe CPF e e-mail. Um código temporário será enviado para confirmar o acesso.</span></li>
+            </ol>
+            <div class="intro-actions">
+                <a class="btn" href="{{ url_for('agendar') }}">Ir para o agendamento</a>
+                <a class="btn btn-secondary" href="{{ url_for('inicio') }}">Voltar</a>
+            </div>
+        </section>
+    </main>
+    {% include "rodape.html" %}
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
+</body>
+</html>

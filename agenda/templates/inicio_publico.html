@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f6f8">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <title>Agendamento | Prefeitura de Morpará</title>
+</head>
+<body>
+    <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+    <header class="site-header">
+        <a href="{{ url_for('inicio') }}" aria-label="Página inicial do agendamento">
+            <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Prefeitura de Morpará" class="logo">
+        </a>
+        <nav class="direita-todos" aria-label="Navegação pública">
+            <a class="btn btn-secondary" href="{{ url_for('meus_agendamentos') }}">Meus agendamentos</a>
+            <a class="btn btn-secondary" href="{{ url_for('login') }}">Acesso administrativo</a>
+        </nav>
+    </header>
+    <main id="conteudo-principal" class="public-intro">
+        <section class="intro-card" aria-labelledby="intro-title">
+            <p class="eyebrow">Atendimento municipal</p>
+            <h1 id="intro-title">Agende seu atendimento</h1>
+            <p>Faça seu agendamento de forma simples. Você pode ver o passo a passo ou começar agora.</p>
+            <div class="intro-actions">
+                <a class="btn" href="{{ url_for('agendar') }}">Pular e ir para o agendamento</a>
+                <a class="btn btn-secondary" href="{{ url_for('tutorial_publico') }}">Ver tutorial</a>
+            </div>
+        </section>
+    </main>
+    {% include "rodape.html" %}
+    <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
+</body>
+</html>

@@ -16,7 +16,10 @@
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
     <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
-    <a class="btn" href="{{ url_for('logout') }}">SAIR</a>
+    <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn" type="submit">SAIR</button>
+    </form>
     </div>
     </header>
      
@@ -61,6 +64,7 @@
     </p>
 </div>
 </main>
+{% include "rodape.html" %}
 <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 
 </body>

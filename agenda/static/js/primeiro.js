@@ -14,8 +14,17 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('[data-print]').forEach(function(button) {
+    button.addEventListener('click', function() {
+      window.print();
+    });
+  });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
   const radios = document.querySelectorAll('input[name="documento"]');
   const img = document.getElementById('imagemDocumento');
+  const formContainer = document.querySelector('.agenda')?.closest('.container');
 
   radios.forEach(radio => {
     radio.addEventListener('change', () => {
@@ -23,11 +32,13 @@ document.addEventListener('DOMContentLoaded', function() {
       if (radio.value === 'cni') {
         img.src = '/static/midias/cni.jpeg';
         img.alt = 'Exemplo de documento de identidade';
-        img.style.display = 'block';
       } else if (radio.value === 'te') {
         img.src = '/static/midias/te2.jpeg';
         img.alt = 'Exemplo de título eleitoral';
-        img.style.display = 'block';
+      }
+      img.hidden = false;
+      if (formContainer) {
+        formContainer.classList.add('has-document-preview');
       }
     });
   });
@@ -53,13 +64,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
   const contrastButton = document.createElement('button');
   contrastButton.type = 'button';
-  contrastButton.textContent = 'Contraste';
+  contrastButton.textContent = '◐';
+  contrastButton.title = 'Alto contraste';
   contrastButton.setAttribute('aria-label', 'Ativar alto contraste');
   contrastButton.setAttribute('aria-pressed', String(savedContrast));
 
   const resetButton = document.createElement('button');
   resetButton.type = 'button';
-  resetButton.textContent = 'Redefinir';
+  resetButton.textContent = '↺';
+  resetButton.title = 'Redefinir opções';
   resetButton.setAttribute('aria-label', 'Redefinir opções de acessibilidade');
 
   textButton.addEventListener('click', function() {

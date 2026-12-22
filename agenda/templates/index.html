@@ -26,12 +26,16 @@
         <a class="menu-button" href="{{ url_for('novo') }}">NOVO USUÁRIO</a>
         {% endif %}
         <a class="menu-button" href="{{ url_for('sobre') }}">SOBRE</a>
-        <a class="menu-button" href="{{ url_for('logout') }}">SAIR</a>
+        <form class="inline-form" action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="menu-button" type="submit">SAIR</button>
+        </form>
     </nav>
     <a href="https://www.morpara.ba.gov.br">
     <img src="{{ url_for('static', filename='midias/logo3.png') }}" alt="Abrir o site da Prefeitura de Morpará" class="logo-index"></a>
     </div>
     </main>
+    {% include "rodape.html" %}
     <script src="{{ url_for('static', filename='js/primeiro.js') }}"></script>
 </body>
 </html>
