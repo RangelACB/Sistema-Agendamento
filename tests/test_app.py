@@ -20,9 +20,6 @@ from app import (
     periodo_bloqueado,
     registrar_auditoria,
     fechar_mes,
-    hash_codigo_verificacao,
-    validar_email,
-    enviar_codigo_verificacao_email,
 )
 import tempfile
 from pathlib import Path
@@ -42,10 +39,6 @@ class CpfTests(unittest.TestCase):
     def test_rejects_short_cpf(self):
         self.assertFalse(validar_cpf('123'))
 
-    def test_validates_email_address(self):
-        self.assertTrue(validar_email('pessoa@example.com'))
-        self.assertFalse(validar_email('email-invalido'))
-        self.assertFalse(validar_email('a@b'))
 
 
 class TableValidationTests(unittest.TestCase):
@@ -103,133 +96,37 @@ class PublicReservationAccessTests(unittest.TestCase):
         app.config['TESTING'] = True
         app.config['WTF_CSRF_ENABLED'] = False
         self.client = app.test_client()
-        smtp_environment = patch.dict(os.environ, {
-            'SMTP_USERNAME': 'sender@example.com',
-            'SMTP_PASSWORD': 'test-app-password',
-            'SMTP_HOST': 'smtp.gmail.com',
-            'SMTP_PORT': '587',
-        })
-        smtp_environment.start()
-        self.addCleanup(smtp_environment.stop)
 
-    @patch('app.criar_codigo_verificacao', return_value='123456')
-    @patch('app.enviar_codigo_verificacao_email')
-    @patch('app.buscar_agendamentos_por_cpf_email')
-    def test_email_verification_authorizes_only_matching_record_ids(
-        self,
-        buscar,
-        enviar,
-        _criar_codigo,
-    ):
+    @patch('app.buscar_agendamentos_por_cpf_protocolo')
+    def test_protocol_authorizes_matching_record(self, buscar):
         buscar.return_value = [{
             'tabela': 'cni',
             'id': 42,
             'nome': 'Pessoa Teste',
-            'numero': '0000000000',
-            'data': '08/11/2027',
-            'data_iso': '2027-11-08',
-            'cpf': '52998224725',
-            'localidade': 'sede',
         }]
 
         response = self.client.post('/meus-agendamentos', data={
-            'acao': 'solicitar_codigo',
             'cpf': '529.982.247-25',
-            'email': 'Pessoa@Example.com',
+            'protocolo': 'CNI-000042',
         })
 
+        buscar.assert_called_once_with('52998224725', 'CNI-000042')
         self.assertEqual(response.status_code, 200)
-        buscar.assert_called_once_with('52998224725', 'pessoa@example.com')
-        enviar.assert_called_once_with('pessoa@example.com', '123456')
-        html = response.get_data(as_text=True)
-        self.assertIn('Código enviado ao seu e-mail', html)
-        self.assertNotIn('123456', html)
-        with self.client.session_transaction() as flask_session:
-            desafio = flask_session['email_code_challenge']
-            self.assertEqual(
-                desafio['autorizados'],
-                [{'tabela': 'cni', 'id': 42}],
-            )
-            self.assertNotEqual(desafio['codigo_hash'], '123456')
-            self.assertNotIn('pessoa@example.com', str(desafio))
-
-        response = self.client.post('/meus-agendamentos', data={
-            'acao': 'confirmar_codigo',
-            'codigo_verificacao': '123456',
-        })
-
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.location.endswith('/meus-agendamentos'))
         with self.client.session_transaction() as flask_session:
             self.assertEqual(
                 flask_session['agendamentos_autorizados'],
                 [{'tabela': 'cni', 'id': 42}],
             )
-            self.assertNotIn('email_code_challenge', flask_session)
 
-    @patch('app.enviar_codigo_verificacao_email')
-    @patch('app.buscar_agendamentos_por_cpf_email', return_value=[])
-    def test_unknown_cpf_email_pair_does_not_send_code(
-        self,
-        _buscar,
-        enviar,
-    ):
+    @patch('app.buscar_agendamentos_por_cpf_protocolo', return_value=[])
+    def test_unknown_cpf_protocol_pair_is_rejected(self, _buscar):
         response = self.client.post('/meus-agendamentos', data={
-            'acao': 'solicitar_codigo',
             'cpf': '52998224725',
-            'email': 'pessoa@example.com',
+            'protocolo': 'CNI-999999',
         })
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(
-            'Se os dados corresponderem a um agendamento',
-            response.get_data(as_text=True),
-        )
-        enviar.assert_not_called()
-        with self.client.session_transaction() as flask_session:
-            self.assertNotIn('email_code_challenge', flask_session)
-
-    @patch('app.smtplib.SMTP')
-    def test_verification_email_uses_starttls_and_gmail_sender(self, smtp_client):
-        enviar_codigo_verificacao_email('pessoa@example.com', '123456')
-
-        smtp_client.assert_called_once_with(
-            'smtp.gmail.com',
-            587,
-            timeout=15,
-        )
-        servidor = smtp_client.return_value.__enter__.return_value
-        servidor.starttls.assert_called_once()
-        servidor.login.assert_called_once_with(
-            'sender@example.com',
-            'test-app-password',
-        )
-        mensagem = servidor.send_message.call_args.args[0]
-        self.assertEqual(mensagem['To'], 'pessoa@example.com')
-        self.assertIn('123456', mensagem.get_content())
-
-    def test_expired_email_code_cannot_authorize_reservations(self):
-        with self.client.session_transaction() as flask_session:
-            flask_session['email_code_challenge'] = {
-                'codigo_hash': hash_codigo_verificacao('123456'),
-                'autorizados': [{'tabela': 'cni', 'id': 42}],
-                'expira_em': 0,
-                'tentativas': 0,
-            }
-
-        response = self.client.post('/meus-agendamentos', data={
-            'acao': 'confirmar_codigo',
-            'codigo_verificacao': '123456',
-        })
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(
-            'Código inválido, expirado ou bloqueado',
-            response.get_data(as_text=True),
-        )
-        with self.client.session_transaction() as flask_session:
-            self.assertNotIn('email_code_challenge', flask_session)
-            self.assertNotIn('agendamentos_autorizados', flask_session)
+        self.assertIn('CPF ou número de protocolo inválido', response.get_data(as_text=True))
 
     def test_public_lookup_session_can_be_closed_without_logging_out_admin(self):
         with self.client.session_transaction() as flask_session:
@@ -237,14 +134,12 @@ class PublicReservationAccessTests(unittest.TestCase):
             flask_session['agendamentos_autorizados'] = [
                 {'tabela': 'cni', 'id': 42},
             ]
-            flask_session['email_code_challenge'] = {'codigo_hash': 'hash'}
 
         response = self.client.post('/meus-agendamentos/encerrar')
 
         self.assertEqual(response.status_code, 302)
         with self.client.session_transaction() as flask_session:
             self.assertNotIn('agendamentos_autorizados', flask_session)
-            self.assertNotIn('email_code_challenge', flask_session)
             self.assertEqual(flask_session['usuario'], 'atendente')
 
     def test_logout_requires_post_and_clears_session(self):
@@ -271,7 +166,6 @@ class PublicReservationAccessTests(unittest.TestCase):
             'documento': 'cni',
             'nome': 'Pessoa Teste',
             'cpf': '529.982.247-25',
-            'email': 'pessoa@example.com',
             'numero': '(77) 99999-0000',
             'dataagendamento': '2027-11-08',
             'localidade': 'sede',
@@ -283,14 +177,14 @@ class PublicReservationAccessTests(unittest.TestCase):
             call for call in cursor.execute.call_args_list
             if 'INSERT INTO cni' in call.args[0]
         )
-        self.assertEqual(insert.args[1][3], 'pessoa@example.com')
+        self.assertIsNone(insert.args[1][3])
         protocol = self.client.get(booking.location)
         self.assertEqual(protocol.status_code, 200)
         html = protocol.get_data(as_text=True)
         self.assertIn('Comprovante de agendamento', html)
-        self.assertIn('CNI-000042', html)
+        self.assertIn('CIN-000042', html)
         self.assertIn('08/11/2027', html)
-        self.assertIn('código de verificação será enviado', html)
+        self.assertIn('número do protocolo', html)
         self.assertNotIn('Código de acesso', html)
         self.assertIn('Imprimir / Salvar em PDF', html)
         self.assertIn('data-print', html)
@@ -404,6 +298,8 @@ class AccessibilityTests(unittest.TestCase):
         response = self.client.get('/', follow_redirects=False)
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
+        self.assertIn('Carteira de Identidade Nacional (CIN)', html)
+        self.assertIn('qualquer serviço oferecido pelo Cartório Eleitoral', html)
         self.assertIn('Ver tutorial', html)
         self.assertIn('Pular e ir para o agendamento', html)
         self.assertNotIn('Ambiente de piloto', html)
@@ -445,11 +341,11 @@ class AccessibilityTests(unittest.TestCase):
     def test_my_agendamentos_requires_valid_cpf(self):
         response = self.client.post(
             '/meus-agendamentos',
-            data={'cpf': '111.111.111-11', 'email': 'pessoa@example.com'},
+            data={'cpf': '111.111.111-11', 'protocolo': 'CNI-000042'},
         )
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        self.assertIn('CPF e um e-mail válidos', html)
+        self.assertIn('CPF válido e o número do protocolo', html)
 
     def test_public_success_message_is_green_and_above_heading(self):
         response = self.client.get('/meus-agendamentos?mensagem=Excluído')

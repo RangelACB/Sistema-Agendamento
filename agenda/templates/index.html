@@ -9,7 +9,9 @@
 <body>
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <header class="site-header">
-        <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Prefeitura de Morpará" class="logo">
+        <a href="{{ url_for('inicio') }}" aria-label="Página inicial do sistema">
+            <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Prefeitura de Morpará" class="logo">
+        </a>
         <span class="info_user">USUÁRIO: {{ usuario | upper }}</span>
     </header>
     <main id="conteudo-principal">

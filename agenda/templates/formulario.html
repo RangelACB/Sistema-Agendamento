@@ -11,20 +11,20 @@
    <main id="conteudo-principal">
    <header class="bb">
     {% if usuario %}
-    <a href="{{ url_for('index') }}">
+    <a href="{{ url_for('inicio') }}">
         <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
     </a>
 
     <nav class="direita-todos" aria-label="Navegação administrativa">
         <span class="info_user_todos">USUÁRIO: {{ usuario | upper }}</span>
-        <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+        <a class="btn btn-secondary" href="{{ url_for('inicio') }}">VOLTAR</a>
         <form class="inline-form" action="{{ url_for('logout') }}" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="btn" type="submit">SAIR</button>
         </form>
     </nav>
     {% else %}
-    <a href="{{ url_for('agendar') }}">
+    <a href="{{ url_for('inicio_publico') }}">
         <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
     </a>
 
@@ -56,9 +56,9 @@
             <fieldset>
             <legend class="desc">DOCUMENTO:</legend>
             <input class="espc" id="documento-cni" type="radio" name="documento" value="cni" required>
-            <label for="documento-cni">IDENTIDADE</label>
+            <label for="documento-cni">CARTEIRA DE IDENTIDADE NACIONAL (CIN)</label>
             <input class="espc" id="documento-te" type="radio" name="documento" value="te" required>
-            <label for="documento-te">TÍTULO</label>
+            <label for="documento-te">SERVIÇOS DO CARTÓRIO ELEITORAL</label>
             </fieldset>
 
                  
@@ -91,14 +91,6 @@
                     <span class="field-error" id="mensagem10">{{ mensagem10 }}</span>
                 {% endif %}
                 <br>
-
-            <label class="desc" for="email">E-MAIL:</label><br>
-                <input class="espc" type="email" id="email" name="email" autocomplete="email" maxlength="254" placeholder="seuemail@exemplo.com" required>
-                {% if mensagem_email %}
-                    <span class="field-error" id="mensagem_email">{{ mensagem_email }}</span>
-                {% endif %}
-                <br>
-
 
             <label class="desc"for="numero">TEL/CELULAR:</label><br>
                 <input class="espc" type="tel" id="numero" name="numero" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="(00) 00000-0000" required><br>

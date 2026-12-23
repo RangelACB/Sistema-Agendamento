@@ -10,7 +10,7 @@
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <main id="conteudo-principal">
         <header class="bb">
-            <a href="{{ url_for('agendar') }}">
+            <a href="{{ url_for('inicio') }}" aria-label="Página inicial do agendamento">
                 <img src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo da Prefeitura de Morpará" class="logo">
             </a>
             <div class="direita-todos">
@@ -65,25 +65,15 @@
                     {% endfor %}
                 </tbody>
             </table>
-            {% elif code_pending %}
-            <form method="POST" action="{{ url_for('meus_agendamentos') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label for="codigo_verificacao">Código enviado ao seu e-mail:</label>
-                <input type="text" id="codigo_verificacao" name="codigo_verificacao" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
-                <p class="field-help">O código expira em 10 minutos. Confira também a caixa de spam.</p>
-                <button type="submit" name="acao" value="confirmar_codigo">CONFIRMAR CÓDIGO</button>
-                <button class="btn btn-secondary" type="submit" name="acao" value="cancelar_codigo">Voltar e solicitar outro código</button>
-            </form>
             {% else %}
             <form method="POST" action="{{ url_for('meus_agendamentos') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="acao" value="solicitar_codigo">
                 <label for="cpf">CPF:</label>
                 <input type="text" id="cpf" name="cpf" value="{{ cpf or '' }}" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off" required>
-                <label for="email_consulta">E-mail cadastrado no agendamento:</label>
-                <input type="email" id="email_consulta" name="email" value="{{ email or '' }}" maxlength="254" autocomplete="email" required>
-                <p class="field-help">Enviaremos um código de verificação ao e-mail informado no agendamento.</p>
-                <button type="submit">ENVIAR CÓDIGO POR E-MAIL</button>
+                <label for="protocolo">Número do protocolo:</label>
+                <input type="text" id="protocolo" name="protocolo" value="{{ protocolo or '' }}" maxlength="20" placeholder="CIN-000042" autocomplete="off" required>
+                <p class="field-help">Use o número informado no comprovante impresso.</p>
+                <button type="submit">CONSULTAR AGENDAMENTO</button>
             </form>
             {% endif %}
         </div>

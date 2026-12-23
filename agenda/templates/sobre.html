@@ -10,12 +10,12 @@
     <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
     <main id="conteudo-principal">
     <header class="bb">
-    <a href="{{ url_for('index') }}">
+    <a href="{{ url_for('inicio') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+    <a class="btn btn-secondary" href="{{ url_for('inicio') }}">VOLTAR</a>
     <form class="inline-form" action="{{ url_for('logout') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn" type="submit">SAIR</button>
@@ -27,7 +27,7 @@
     <h1>Sobre o Sistema de Agendamento</h1>
     <h2>Relatório Técnico – Sistema de Agendamento Web</h2>
     <p>
-        O <strong>Sistema de Agendamento Web</strong> foi desenvolvido com o objetivo de otimizar e organizar o processo de marcação de atendimentos, como emissão de <strong>CNI</strong> e <strong>Título de Eleitor</strong>, de forma simples, rápida e totalmente online.
+        O <strong>Sistema de Agendamento Web</strong> foi desenvolvido para organizar agendamentos de emissão da <strong>Carteira de Identidade Nacional (CIN)</strong> e de serviços do <strong>Cartório Eleitoral</strong>, de forma simples, rápida e online.
     </p>
     <p>
         Ele permite que o usuário faça login com segurança, realize novos agendamentos, consulte, atualize e exclua registros, gere relatórios em <strong>PDF</strong> com os agendamentos filtrados por data, por nome e acesse informações diretamente pelo navegador, sem necessidade de instalação local.

@@ -12,14 +12,7 @@ from flask_limiter.util import get_remote_address
 import logging
 import calendar
 import json
-import hashlib
-import hmac
 import re
-import secrets
-import smtplib
-import ssl
-import time
-from email.message import EmailMessage
 from pathlib import Path
 from datetime import datetime, date, timedelta
 from reportlab.lib.pagesizes import A4
@@ -764,6 +757,11 @@ def inicio():
     return render_template('inicio_publico.html')
 
 
+@app.route('/inicio-publico')
+def inicio_publico():
+    return render_template('inicio_publico.html')
+
+
 @app.route('/tutorial')
 def tutorial_publico():
     if 'usuario' in session:
@@ -780,8 +778,6 @@ def logout():
 @app.route('/meus-agendamentos/encerrar', methods=['POST'])
 def encerrar_consulta_publica():
     session.pop('agendamentos_autorizados', None)
-    session.pop('email_code_challenge', None)
-    session.pop('email_code_pending', None)
     return redirect(url_for('meus_agendamentos'))
 
 # -----------------------------
@@ -852,63 +848,6 @@ def validar_email(email):
     )
 
 
-def criar_codigo_verificacao():
-    return f'{secrets.randbelow(1_000_000):06d}'
-
-
-def hash_codigo_verificacao(codigo):
-    return hmac.new(
-        str(app.secret_key).encode('utf-8'),
-        codigo.encode('utf-8'),
-        hashlib.sha256,
-    ).hexdigest()
-
-
-def smtp_configurado():
-    usuario = os.getenv('SMTP_USERNAME', '').strip()
-    senha = os.getenv('SMTP_PASSWORD', '')
-    host = os.getenv('SMTP_HOST', 'smtp.gmail.com').strip()
-    try:
-        porta = int(os.getenv('SMTP_PORT', '587'))
-    except ValueError:
-        return False
-    return bool(host) and validar_email(usuario) and bool(senha) and 1 <= porta <= 65535
-
-
-def enviar_codigo_verificacao_email(destinatario, codigo):
-    usuario = os.getenv('SMTP_USERNAME', '').strip()
-    senha = os.getenv('SMTP_PASSWORD', '')
-    host = os.getenv('SMTP_HOST', 'smtp.gmail.com').strip()
-
-    if not validar_email(usuario) or not senha:
-        raise RuntimeError(
-            'Configure SMTP_USERNAME e SMTP_PASSWORD para habilitar o envio de e-mails.'
-        )
-    try:
-        porta = int(os.getenv('SMTP_PORT', '587'))
-    except ValueError as exc:
-        raise RuntimeError('SMTP_PORT deve ser uma porta numérica válida.') from exc
-
-    mensagem = EmailMessage()
-    mensagem['Subject'] = 'Código para acessar seus agendamentos'
-    mensagem['From'] = usuario
-    mensagem['To'] = destinatario
-    mensagem.set_content(
-        'Olá,\n\n'
-        'Use o código abaixo para acessar seus agendamentos:\n\n'
-        f'{codigo}\n\n'
-        'O código expira em 10 minutos. Se você não solicitou este código, '
-        'ignore esta mensagem.\n'
-    )
-
-    with smtplib.SMTP(host, porta, timeout=15) as servidor:
-        servidor.ehlo()
-        servidor.starttls(context=ssl.create_default_context())
-        servidor.ehlo()
-        servidor.login(usuario, senha)
-        servidor.send_message(mensagem)
-
-
 def _formatar_agendamento(tabela, registro):
     registro_id, nome, numero, dataagendamento, cpf_registro, localidade = registro
     data_formatada = (
@@ -932,22 +871,36 @@ def _formatar_agendamento(tabela, registro):
     }
 
 
-def buscar_agendamentos_por_cpf_email(cpf, email):
+def buscar_agendamentos_por_cpf_protocolo(cpf, protocolo):
+    protocolo = protocolo.strip().upper()
+    match = re.fullmatch(r'(CIN|CNI|TE)[\s-]?0*(\d+)', protocolo)
+    if not match:
+        digits = ''.join(filter(str.isdigit, protocolo))
+        if len(digits) < 1:
+            return []
+        tabela = None
+        registro_id = int(digits)
+    else:
+        tabela = 'cni' if match.group(1) in ('CIN', 'CNI') else 'te'
+        registro_id = int(match.group(2))
+
     registros = []
+    tabelas = [tabela] if tabela in TABELAS_PERMITIDAS else sorted(TABELAS_PERMITIDAS)
     conn = conectar_postgres()
     cursor = conn.cursor()
 
-    for tabela in sorted(TABELAS_PERMITIDAS):
+    for tabela_consulta in tabelas:
         cursor.execute(f"""
             SELECT id, nome, numero, dataagendamento, cpf, localidade
-            FROM {tabela}
-            WHERE regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
-              AND lower(btrim(email)) = %s
-            ORDER BY dataagendamento ASC, id ASC
-        """, (cpf, email))
-
-        for registro in cursor.fetchall():
-            registros.append(_formatar_agendamento(tabela, registro))
+            FROM {tabela_consulta}
+            WHERE id = %s
+              AND regexp_replace(COALESCE(cpf, ''), '[^0-9]', '', 'g') = %s
+            LIMIT 1
+        """, (registro_id, cpf))
+        registro = cursor.fetchone()
+        if registro:
+            registros.append(_formatar_agendamento(tabela_consulta, registro))
+            break
 
     cursor.close()
     conn.close()
@@ -998,101 +951,30 @@ def cpf_esta_autorizado(tabela, registro_id):
 
 @app.route('/meus-agendamentos', methods=['GET', 'POST'])
 @limiter.limit(os.getenv('PUBLIC_SEARCH_RATE_LIMIT', '10 per minute'))
-@limiter.limit(os.getenv('EMAIL_CODE_RATE_LIMIT', '5 per hour'), methods=['POST'])
 def meus_agendamentos():
     mensagem = request.args.get('mensagem')
     erro = request.args.get('erro')
     cpf = ''
-    email = ''
+    protocolo = ''
     registros = []
-    code_pending = False
 
     if request.method == 'POST':
-        acao = request.form.get('acao', 'solicitar_codigo')
-        if acao == 'solicitar_codigo':
-            cpf = ''.join(filter(str.isdigit, request.form.get('cpf', '')))
-            email = request.form.get('email', '').strip().lower()
-            session.pop('agendamentos_autorizados', None)
-            session.pop('email_code_challenge', None)
-            session.pop('email_code_pending', None)
-            if not validar_cpf(cpf) or not validar_email(email):
-                erro = 'Informe um CPF e um e-mail válidos.'
-            elif not smtp_configurado():
-                erro = 'Não foi possível enviar o código agora. Tente novamente mais tarde.'
-            else:
-                session['email_code_pending'] = True
-                registros = buscar_agendamentos_por_cpf_email(cpf, email)
-                code_pending = True
-                mensagem = (
-                    'Se os dados corresponderem a um agendamento, '
-                    'enviaremos um código ao e-mail cadastrado.'
-                )
-                if registros:
-                    codigo = criar_codigo_verificacao()
-                    session['email_code_challenge'] = {
-                        'codigo_hash': hash_codigo_verificacao(codigo),
-                        'autorizados': [
-                            {'tabela': registro['tabela'], 'id': registro['id']}
-                            for registro in registros
-                        ],
-                        'expira_em': int(time.time()) + 600,
-                        'tentativas': 0,
-                    }
-                    try:
-                        enviar_codigo_verificacao_email(email, codigo)
-                    except (OSError, RuntimeError, smtplib.SMTPException):
-                        session.pop('email_code_challenge', None)
-                        session.pop('email_code_pending', None)
-                        app.logger.exception('Falha ao enviar código de verificação por e-mail.')
-                        erro = 'Não foi possível enviar o código agora. Tente novamente mais tarde.'
-                        mensagem = None
-                        code_pending = False
-                registros = []
-        elif acao == 'confirmar_codigo':
-            desafio = session.get('email_code_challenge')
-            codigo = request.form.get('codigo_verificacao', '').strip()
-            if not desafio:
-                erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
-                session['email_code_pending'] = True
-                code_pending = True
-            elif int(desafio.get('expira_em', 0)) <= int(time.time()):
-                session.pop('email_code_challenge', None)
-                erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
-                code_pending = True
-            elif int(desafio.get('tentativas', 0)) >= 5:
-                session.pop('email_code_challenge', None)
-                erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
-                code_pending = True
-            elif not hmac.compare_digest(
-                hash_codigo_verificacao(codigo),
-                desafio.get('codigo_hash', ''),
-            ):
-                desafio['tentativas'] = int(desafio.get('tentativas', 0)) + 1
-                if desafio['tentativas'] >= 5:
-                    session.pop('email_code_challenge', None)
-                    erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
-                else:
-                    session['email_code_challenge'] = desafio
-                    erro = 'Código inválido ou expirado. Solicite um novo código.'
-                code_pending = True
-            else:
-                session['agendamentos_autorizados'] = desafio.get('autorizados', [])
-                session.pop('email_code_challenge', None)
-                session.pop('email_code_pending', None)
-                session.permanent = True
-                return redirect(url_for('meus_agendamentos'))
-        elif acao == 'cancelar_codigo':
-            session.pop('email_code_challenge', None)
-            session.pop('email_code_pending', None)
-            return redirect(url_for('meus_agendamentos'))
+        cpf = ''.join(filter(str.isdigit, request.form.get('cpf', '')))
+        protocolo = request.form.get('protocolo', '').strip().upper()
+        session.pop('agendamentos_autorizados', None)
+        if not validar_cpf(cpf) or not protocolo:
+            erro = 'Informe um CPF válido e o número do protocolo.'
         else:
-            abort(400)
+            registros = buscar_agendamentos_por_cpf_protocolo(cpf, protocolo)
+            if registros:
+                session['agendamentos_autorizados'] = [
+                    {'tabela': registro['tabela'], 'id': registro['id']}
+                    for registro in registros
+                ]
+                session.permanent = True
+            else:
+                erro = 'CPF ou número de protocolo inválido.'
     else:
-        desafio = session.get('email_code_challenge')
-        if desafio and int(desafio.get('expira_em', 0)) <= int(time.time()):
-            session.pop('email_code_challenge', None)
-            erro = 'Código inválido, expirado ou bloqueado. Solicite um novo código.'
-        code_pending = bool(session.get('email_code_pending'))
         autorizados = session.get('agendamentos_autorizados', [])
         if autorizados:
             registros = buscar_agendamentos_autorizados(autorizados)
@@ -1102,10 +984,9 @@ def meus_agendamentos():
         usuario=None,
         registros=registros,
         cpf=cpf,
-        email=email,
+        protocolo=protocolo,
         mensagem=mensagem,
         erro=erro,
-        code_pending=code_pending,
     )
 
 
@@ -1279,22 +1160,16 @@ def receber_dados():
     documento = request.form.get('documento', '').strip().lower()
     nome = request.form.get('nome', '').strip()
     cpf = request.form.get('cpf', '').strip()
-    email = request.form.get('email', '').strip().lower()
     numero = request.form.get('numero', '').strip()
     dataagendamento = request.form.get('dataagendamento', '').strip()
     localidade = request.form.get('localidade', '').strip().lower()
+    email = None
 
     if documento not in ('cni', 'te'):
         return "Documento invalido.", 400
 
     if not nome:
         return "Nome invalido.", 400
-    if not validar_email(email):
-        return render_template(
-            'formulario.html',
-            mensagem_email='Informe um e-mail válido para confirmar o acesso ao agendamento.',
-        ), 400
-
     if localidade not in ('sede', 'interior', 'outros'):
         return "Localidade invalida.", 400
 
@@ -1391,12 +1266,14 @@ def receber_dados():
     conn.close()
 
     session.pop('agendamentos_autorizados', None)
-    session.pop('email_code_challenge', None)
-    session.pop('email_code_pending', None)
     session['protocolo_agendamento'] = {
-        'numero': f'{documento.upper()}-{registro_id:06d}',
+        'numero': f'{"CIN" if documento == "cni" else documento.upper()}-{registro_id:06d}',
         'nome': nome,
-        'documento': 'Carteira de Identidade' if documento == 'cni' else 'Título de Eleitor',
+        'documento': (
+            'Carteira de Identidade Nacional (CIN)'
+            if documento == 'cni'
+            else 'Serviço do Cartório Eleitoral'
+        ),
         'data': dataagendamento.strftime('%d/%m/%Y'),
         'localidade': {
             'sede': 'Sede',
@@ -2082,7 +1959,7 @@ if __name__ == '__main__':
         from waitress import serve
         serve(
             app,
-            host=os.getenv('FLASK_HOST', '127.0.0.1'),
+            host=os.getenv('FLASK_HOST', '0.0.0.0'),
             port=int(os.getenv('FLASK_PORT', '5000')),
             threads=int(os.getenv('WAITRESS_THREADS', '8')),
         )

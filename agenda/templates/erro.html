@@ -10,7 +10,7 @@
     <main class="container-consulta" aria-live="polite">
         <h1>Erro {{ codigo }}</h1>
         <p>{{ mensagem }}</p>
-        <a href="{{ url_for('index') if session.get('usuario') else url_for('login') }}">
+        <a href="{{ url_for('inicio') }}">
             <button type="button">VOLTAR</button>
         </a>
     </main>

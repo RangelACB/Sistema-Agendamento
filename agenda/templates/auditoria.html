@@ -11,12 +11,12 @@
      <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
      <main id="conteudo-principal">
      <header class="bb">
-    <a href="{{ url_for('index') }}">
+    <a href="{{ url_for('inicio') }}">
     <img  src="{{ url_for('static', filename='midias/logo2.png') }}" alt="Logo Prefeitura de Morpará" class="logo"></a>
 
     <div class="direita-todos">
     <span class="info_user_todos"> USUÁRIO: {{ usuario | upper }}</span>
-    <a class="btn btn-secondary" href="{{ url_for('index') }}">VOLTAR</a>
+    <a class="btn btn-secondary" href="{{ url_for('inicio') }}">VOLTAR</a>
     <form class="inline-form" action="{{ url_for('logout') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn" type="submit">SAIR</button>
